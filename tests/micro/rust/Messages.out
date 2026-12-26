@@ -1,0 +1,80 @@
+5..9: S range start index 5 out of range for slice of length 3
+5..=9: S range start index 5 out of range for slice of length 3
+5..2: S range start index 5 out of range for slice of length 3
+4..=1: S range start index 4 out of range for slice of length 3
+1..=5: S range end index 5 out of range for slice of length 3
+0..=3: S range end index 3 out of range for slice of length 3
+3..=1: S slice index starts at 3 but ends at 2
+..9: S range end index 9 out of range for slice of length 3
+3..1: S slice index starts at 3 but ends at 1
+4..: S range start index 4 out of range for slice of length 3
+3..=2 fine
+4..=3: S range start index 4 out of range for slice of length 3
+s0..=50: S end byte index 50 is out of bounds for string of length 6
+s50..60: S start byte index 50 is out of bounds for string of length 6
+s4..=2: S byte range starts at 4 but ends at 3
+s..=1: S end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s..=6: S end byte index 6 is out of bounds for string of length 6
+s2..: S start byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s50..2: S start byte index 50 is out of bounds for string of length 6
+s2..2: S start byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s..2: S end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s9..: S start byte index 9 is out of bounds for string of length 6
+remove6: & cannot remove a char from the end of a string
+remove2: S start byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+remove9: S start byte index 9 is out of bounds for string of length 6
+split_at: S end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+split_at9: S end byte index 9 is out of bounds for string of length 6
+drain: & assertion failed: self.is_char_boundary(end)
+replace_range: & start of range should be a character boundary
+digit: & to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+digit1: & to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+from_digit: & from_digit: radix is too high (maximum 36)
+radix: S from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 1
+isqrt: & argument of integer square root cannot be negative
+ilog: & argument of integer logarithm must be positive
+ilog10: & argument of integer logarithm must be positive
+clampf: S min > max, or either was NaN. min = 3.0, max = 1.0
+clampnan: S min > max, or either was NaN. min = NaN, max = 1.0
+rem_euclid: & attempt to calculate the remainder with a divisor of zero
+div_euclid: & attempt to divide by zero
+abs: & attempt to negate with overflow
+pow: & attempt to exponentiate with overflow
+next_power: & attempt to add with overflow
+sum: & attempt to add with overflow
+product: & attempt to multiply with overflow
+strict: & attempt to divide by zero
+iter: & attempt to subtract with overflow
+neg: & attempt to negate with overflow
+addassign: & attempt to add with overflow
+shr: & attempt to shift right with overflow
+cast fine
+chunks_exact: & chunk size must be non-zero
+windows: S window size must be non-zero
+split_off: S `at` split index (is 5) should be <= len (is 3)
+copy: S copy_from_slice: source slice length (3) does not match destination slice length (2)
+clone_from: S copy_from_slice: source slice length (3) does not match destination slice length (2)
+swapwith: & destination and source slices have different lengths
+copy_within: & dest is out of bounds
+select: S partition_at_index index 5 greater than length of slice 3
+try_into: S called `Result::unwrap()` on an `Err` value: TryFromSliceError(())
+rotr: & assertion failed: k <= self.len()
+splitatmut: & mid > len
+first: S index out of bounds: the len is 0 but the index is 0
+expect: S wanted: "bad"
+expect_err: S should fail: 3
+vecins: S insertion index (is 9) should be <= len (is 3)
+vecrem: S removal index (is 3) should be < len (is 3)
+dqins: & index out of bounds
+dqswap: & assertion failed: j < self.len()
+btrange: & range start is greater than range end in BTreeMap
+instant: S overflow when subtracting durations
+secs: S cannot convert float seconds to Duration: value is negative
+char: & called `Option::unwrap()` on a `None` value
+utf8: S called `Result::unwrap()` on an `Err` value: FromUtf8Error { bytes: [255, 65], error: Utf8Error { valid_up_to: 0, error_len: Some(1) } }
+cell: S RefCell already borrowed
+scope: & a scoped thread panicked
+join: S called `Result::unwrap()` on an `Err` value: Any { .. }
+lock: S called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+recv: S called `Result::unwrap()` on an `Err` value: RecvError
+send: S called `Result::unwrap()` on an `Err` value: SendError { .. }

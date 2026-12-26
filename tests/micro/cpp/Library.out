@@ -1,0 +1,35 @@
+sorted: 1 2 3 5 8 9
+desc: 9 8 5 3 2 1
+rsort: 9 8 5 3 2 1
+rev: 1 2 3 5 8 9
+ins: 2 77 3 5 8 9
+odd: 77 3 5 9
+94 77 1 2
+row: 1 1 1 1
+row: 1 1 9 1
+row: 1 1 1 1
+one=11 three=3 two=2 301
+one11 three3 two2 
+set: 1 2 3 10
+3 10 0 10
+a3 b2 c1 
+5 4 3 1 1 
+a
+122
+cba
+deque: 0 1 2 3
+list: 1 2 4 6
+323
+Ann25 Bob30 Cid30 
+sq: 1 4 9 16 25
+131
+610
+HELLO WORLD
+4
+x1x2.5
+123 132 213 231 312 321 
+2
+bits: 0 0 1 0 0
+uniq: 1 2 3
+132120
+vector::_M_range_check: __n (which is 10) >= this->size() (which is 3)

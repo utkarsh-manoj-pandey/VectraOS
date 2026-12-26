@@ -1,0 +1,48 @@
+fin0 fin3 -1 3
+2 1
+too big: 5 5 Errors1$AppException: too big: 5
+wrapped <- java.lang.NullPointerException
+open A
+open B
+use A
+close B
+close A
+caught use B
+finally
+body suppressed 1 close failed
+Index 3 out of bounds for length 3
+java.lang.ArithmeticException: / by zero
+class java.lang.String cannot be cast to class java.lang.Integer (java.lang.String and java.lang.Integer are in module java.base of loader 'bootstrap')
+For input string: "12x"
+For input string: ""
+Cannot parse null string
+For input string: "abc"
+For input string: "99999999999"
+Range [5, 3) out of bounds for length 3
+Index 10 out of bounds for length 3
+Range [2, 1) out of bounds for length 3
+java.lang.NegativeArraySizeException: -1
+java.lang.ArrayStoreException: java.lang.Integer
+java.lang.Error: err
+must not be null
+inner fin
+multi inner
+overflow true null
+IndexOutOfBoundsException Index 5 out of bounds for length 2
+Index 5 out of bounds for length 3
+npe
+nse
+i0
+f0
+f1
+f2
+java.lang.ClassNotFoundException: no.Such
+Errors1$AppException: trace
+main 1
+=== exit 1
+Exception in thread "main" java.lang.IllegalStateException: bad index
+	at Errors1.level2(Errors1.java:40)
+	at Errors1.level1(Errors1.java:35)
+	at Errors1.main(Errors1.java:33)
+Caused by: java.lang.ArrayIndexOutOfBoundsException: Index 7 out of bounds for length 3
+	at Errors1.level2(Errors1.java:38)

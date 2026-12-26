@@ -1,0 +1,23 @@
+export HOME=/tmp/h; mkdir -p /tmp/h/w; cd /tmp/h/w
+go mod init example.org/x > /dev/null 2>&1
+printf 'package main\nimport ( _ "go/types"; _ "net/http" )\nfunc main() {}\n' > main.go
+V=$(go env GOTOOLDIR)/vet; go vet -work -x . > /tmp/log 2>&1
+W=$(grep -m1 '^WORK=' /tmp/log | cut -d= -f2); ls $W/*/vet.cfg > /tmp/cfgs; wc -l < /tmp/cfgs; [ -x $V ] || V=$(grep -m1 -o '[^ ]*/vet ' /tmp/log); echo "vet: $V"
+one() {  # NUMBER
+    n=0 bad=0
+    while :; do
+        for c in $(cat /tmp/cfgs); do
+            [ $(cut -d. -f1 /proc/uptime) -lt $end ] || break 2
+            n=$((n + 1)); [ $((n % 1000)) != 0 ] || echo "T $(cut -d. -f1 /proc/uptime) s: loop $1, $n runs"
+            (cd ${c%/*}; $V $c) > /tmp/e$1 2>&1 && continue
+            grep -q 'goroutine\|fatal\|SIG' /tmp/e$1 || continue
+            bad=$((bad + 1)); echo "BAD $n: $(grep -m2 -a 'fatal\|panic:\|runtime: ' /tmp/e$1 | tr '\n' ' ')"; [ -s /tmp/first ] || cp /tmp/e$1 /tmp/first
+        done
+    done
+    echo "DONE runs $n bad $bad"
+}
+end=$(( $(cut -d. -f1 /proc/uptime) + SECS ))
+mem() { echo "MEM $(cut -d. -f1 /proc/uptime) s: $(grep -E 'MemFree|^Cached|AnonPages|Slab|Kernel|Zswapped' /proc/meminfo | tr -s ' \n' ' ')"; }
+( while [ $(cut -d. -f1 /proc/uptime) -lt $end ]; do mem; sleep 10; done ) &
+echo "START $(cut -d. -f1 /proc/uptime) s"; for i in $(seq ${JOBS:-6}); do one $i & done; wait
+head -c 9000 /tmp/first 2>/dev/null

@@ -1,0 +1,6 @@
+1
+Err(ParseIntError { kind: PosOverflow })
+guard gone
+=== exit 101
+thread 'main' panicked at NotFound.rs:1:103:
+9 not in [1, 2, 3]

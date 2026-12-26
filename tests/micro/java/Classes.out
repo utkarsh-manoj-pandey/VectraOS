@@ -1,0 +1,24 @@
+init Base 1
+init Base 2
+init Square 0.0
+init Base 3
+init Square 0.0
+default square
+Circle with area 7.07
+Sq Square with area 9.00
+Sq Square with area 4.00
+[#3:Sq Square with area 4.00, #1:Circle with area 7.07, #2:Sq Square with area 9.00]
+3 #2:Sq Square with area 9.00 2.0
+DOG says Woof | DOG says woof! | dog/DOG/... | DOG dog AnimalDog
+7 true 14
+true false (1, 2)(9, 2) true 994
+[10, 20, 30, 40, 50, 60, 70, 80] depth 4
+[a, c, m, n, q, x]
+<a,1> <a,2.5> <z,z> 11
+[static, block, ctor 7, block, ctor 7]
+pos int 1; string 1; Character; number 2; null; int[]; a point; number 5; number 1; Boolean; 
+init Base 4
+init Square 0.0
+anon 6.0 1.0 []
+[1, 5, 3]
+false Point true int[] Counter$Step

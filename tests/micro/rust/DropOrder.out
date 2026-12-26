@@ -1,0 +1,127 @@
++a
++ignored
+-ignored
++b
++c
+block
+-c
++d1
++d2
+-d1
+assigned d2
++pa
++pb
++on
+outer on
+-pa
+-pb
+-on
++2
++1
+moved 1
+-1
+--
++local
++m
+-local
+take m
+-m
+1
++tmp
+take tmp
+-tmp
+3
++z
+z z
++ea
+-ea
+early 0 false
++ea
++eb
+-eb
+early 1 true
+-ea
++ea
++eb
++ec
+-eb
+-ea
+early 2 true
+-ec
++ok
+got ok
+ok ok
+-ok
++err
+err err
+-err
++v0
++v1
++v2
++v3
+-v1
+removed
+-v3
+truncated
+popped true
++v0b
+-v0
++v9
+clear
+-v9
+-v0b
+cleared
+-v2
++opt
+see opt
+taken true
++opt2
++opt3
+-opt2
+t opt
+-opt
+..
++e1
++x
++y
+one e1
+-e1
+two y
+-y
+-x
+nil
++cap
+closure cap
+-cap
++scope
+-scope
+scope
++t0
++t1
+x t0
++forgotten
++m2
++m1
+2
+-m1
+-m2
++w
++w2
+old w
++temp
+-temp
+len 5
++matched
+arm
+-matched
+end
+-w
+-w2
+-t0
+-t1
+-opt3
+-z
+-2
+-d2
+-b
+-a

@@ -1,0 +1,36 @@
+Empty 1 1
+Mixed 32 8
+Bits 16 4
+Wide 16 8
+Shape 16 8
+Circle 16 8
+Square 32 8
+Below 12 4
+Under 8 4
+Swims 16 8
+Duck 40 8
+Face 8 8
+Both 24 8
+EmptyBase 4 4
+Vec4 16 16
+Holder 32 16
+Nested 16 4
+Header 16 1
+Tight 5 1
+After 8 4
+Num 16 8
+WithEnum 8 4
+Buf5 12 4
+Buf3 32 8
+4 16 24 2 8
+56 58 44 33 22 11 7 0 8 7 6 5 4 3 2 1 
+X 1 7 1
+96
+c3d2.54 32
+2 1 second
+0 1 1
+112 second
+01
+5 17 100000 z 1
+1 255 1 0
+5

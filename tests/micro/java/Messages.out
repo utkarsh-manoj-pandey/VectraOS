@@ -1,0 +1,139 @@
+parse1 ! java.lang.NumberFormatException: Cannot parse null string
+parse2 ! java.lang.NumberFormatException: Cannot parse null string
+parse3 ! java.lang.NumberFormatException: For input string: " 5"
+parse4 ! java.lang.NumberFormatException: radix 40 greater than Character.MAX_RADIX
+parse5 ! java.lang.NumberFormatException: For input string: "x"
+parse6 ! java.lang.NumberFormatException: empty String
+parse7 ! java.lang.NullPointerException: Cannot invoke "String.length()" because "in" is null
+parse8 ! java.lang.NumberFormatException: For input string: "1.5x"
+parse9 ! java.lang.NumberFormatException: For input string: "9223372036854775808"
+parse10 ! java.lang.NumberFormatException: For input string: "zz" under radix 16
+parse11 ! java.lang.NumberFormatException: Value out of range. Value:"200" Radix:10
+parse12 = false
+parse13 ! java.lang.NumberFormatException: For input string: "+"
+parse14 = 31
+cast1 ! java.lang.ClassCastException: class java.lang.String cannot be cast to class java.lang.Integer (java.lang.String and java.lang.Integer are in module java.base of loader 'bootstrap')
+cast2 ! java.lang.ClassCastException: class Messages$A cannot be cast to class Messages$B (Messages$A and Messages$B are in unnamed module of loader 'app')
+cast3 ! java.lang.ClassCastException: class java.util.ArrayList cannot be cast to class java.util.Map (java.util.ArrayList and java.util.Map are in module java.base of loader 'bootstrap')
+cast4 ! java.lang.ClassCastException: class java.lang.String cannot be cast to class Messages$A (java.lang.String is in module java.base of loader 'bootstrap'; Messages$A is in unnamed module of loader 'app')
+cast5 ! java.lang.ClassCastException: class Messages$A cannot be cast to class java.lang.String (Messages$A is in unnamed module of loader 'app'; java.lang.String is in module java.base of loader 'bootstrap')
+cast6 ! java.lang.ClassCastException: class java.lang.String cannot be cast to class [I (java.lang.String and [I are in module java.base of loader 'bootstrap')
+cast7 ! java.lang.ClassCastException: class Messages$A cannot be cast to class java.lang.Runnable (Messages$A is in unnamed module of loader 'app'; java.lang.Runnable is in module java.base of loader 'bootstrap')
+npe1 ! java.lang.NullPointerException: Cannot read field "v" because "a.next" is null
+npe2 ! java.lang.NullPointerException: Cannot invoke "String.length()" because "a.s" is null
+npe3 ! java.lang.NullPointerException: Cannot load from int array because "a.arr" is null
+npe4 ! java.lang.NullPointerException: Cannot read the array length because "a.arr" is null
+npe5 ! java.lang.NullPointerException: Cannot assign field "v" because "a.next" is null
+npe6 ! java.lang.NullPointerException: Cannot store to int array because "a.arr" is null
+npe7 ! java.lang.NullPointerException: Cannot read field "v" because the return value of "Messages.nothing()" is null
+npe8 ! java.lang.NullPointerException: Cannot invoke "Messages$A.self()" because the return value of "Messages.nothing()" is null
+npe9 ! java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because "boxed" is null
+npe10 ! java.lang.NullPointerException: Cannot read field "v" because "as[1]" is null
+npe11 ! java.lang.NullPointerException: Cannot load from int array because "grid[1]" is null
+npe12 ! java.lang.NullPointerException: Cannot read field "v" because "Messages$A.none" is null
+npe13 ! java.lang.NullPointerException: Cannot read field "next" because "a.next" is null
+npe14 ! java.lang.NullPointerException: Cannot invoke "Messages$A.self()" because the return value of "Messages$A.self()" is null
+npe15 ! java.lang.NullPointerException: Cannot throw exception because "null" is null
+npe16 ! java.lang.NullPointerException: Cannot invoke "String.length()" because "this.s" is null
+npe20 = nullxnull
+npe21 ! java.lang.NullPointerException: null
+npe22 ! java.lang.NullPointerException: null
+npe23 ! java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because the return value of "java.util.Map.get(Object)" is null
+npe24 ! java.lang.NullPointerException: Cannot invoke "Messages$A.self()" because "x" is null
+npe25 ! java.lang.NullPointerException: Cannot invoke "java.lang.Comparable.compareTo(Object)" because "k1" is null
+npe26 ! java.lang.NullPointerException: null
+npe27 ! java.lang.NullPointerException: Cannot invoke "String.isEmpty()" because "str" is null
+npe28 ! java.lang.NullPointerException: Cannot read field "value" because "anotherString" is null
+npe29 = null
+npe30 ! java.lang.NullPointerException: Cannot read field "v" because "a.next" is null
+idx1 ! java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+idx2 ! java.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 2
+idx3 ! java.lang.StringIndexOutOfBoundsException: Index 3 out of bounds for length 3
+idx4 ! java.lang.StringIndexOutOfBoundsException: Range [4, 3) out of bounds for length 3
+idx5 ! java.lang.StringIndexOutOfBoundsException: Range [-1, 2) out of bounds for length 3
+idx6 ! java.lang.StringIndexOutOfBoundsException: Range [1, 9) out of bounds for length 3
+idx7 ! java.lang.IndexOutOfBoundsException: Index 3 out of bounds for length 3
+idx8 ! java.lang.IndexOutOfBoundsException: Index 5 out of bounds for length 3
+idx9 ! java.lang.IndexOutOfBoundsException: Index: 9, Size: 3
+idx10 ! java.lang.IndexOutOfBoundsException: Index 7 out of bounds for length 3
+idx11 ! java.lang.IndexOutOfBoundsException: toIndex = 8
+idx12 ! java.lang.IndexOutOfBoundsException: Index: 4, Size: 3
+idx13 ! java.lang.IndexOutOfBoundsException: Index: 2 Size: 1
+idx14 ! java.lang.StringIndexOutOfBoundsException: Index 5 out of bounds for length 2
+idx15 ! java.lang.StringIndexOutOfBoundsException: Range [7, 2) out of bounds for length 2
+idx16 ! java.lang.StringIndexOutOfBoundsException: Index 4 out of bounds for length 2
+idx17 ! java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+idx18 ! java.lang.NegativeArraySizeException: -3
+idx19 ! java.lang.IndexOutOfBoundsException: Index: -1 Size: 2
+idx20 ! java.lang.ArrayIndexOutOfBoundsException: arraycopy: length -1 is negative
+idx21 ! java.lang.StringIndexOutOfBoundsException: Range [3, 2) out of bounds for length 2
+idx22 ! java.lang.StringIndexOutOfBoundsException: Range [5, 3) out of bounds for length 3
+idx23 ! java.lang.IndexOutOfBoundsException: Index: 9, Size: 3
+idx24 ! java.lang.StringIndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
+col1 ! java.util.NoSuchElementException: null
+col2 ! java.util.NoSuchElementException: null
+col3 ! java.util.NoSuchElementException: null
+col4 ! java.util.NoSuchElementException: null
+col5 ! java.util.NoSuchElementException: null
+col6 ! java.util.NoSuchElementException: null
+col7 ! java.util.EmptyStackException: null
+col8 ! java.util.NoSuchElementException: null
+col9 ! java.util.NoSuchElementException: null
+col10 ! java.util.NoSuchElementException: null
+col11 ! java.lang.UnsupportedOperationException: null
+col12 ! java.lang.UnsupportedOperationException: null
+col13 ! java.lang.UnsupportedOperationException: null
+col14 ! java.lang.UnsupportedOperationException: null
+col15 ! java.lang.IllegalArgumentException: duplicate key: 1
+col16 ! java.lang.IllegalArgumentException: duplicate element: 1
+col17 ! java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')
+col18 ! java.lang.IllegalStateException: null
+col19 ! java.lang.IllegalArgumentException: Illegal Capacity: -1
+col20 ! java.lang.IllegalArgumentException: Illegal initial capacity: -5
+col21 ! java.lang.ArithmeticException: / by zero
+col22 ! java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')
+col23 ! java.lang.ClassCastException: class Messages$A cannot be cast to class java.lang.Comparable (Messages$A is in unnamed module of loader 'app'; java.lang.Comparable is in module java.base of loader 'bootstrap')
+col24 ! java.util.InputMismatchException: null
+col25 ! java.util.NoSuchElementException: null
+col26 ! java.util.NoSuchElementException: No line found
+ari1 ! java.lang.ArithmeticException: / by zero
+ari2 ! java.lang.ArithmeticException: / by zero
+ari3 = Infinity
+ari4 ! java.lang.ArithmeticException: long overflow
+ari5 ! java.lang.ArithmeticException: integer overflow
+ari6 ! java.lang.ArithmeticException: / by zero
+ari7 ! java.lang.IllegalArgumentException: bound must be positive
+ari8 ! java.lang.ArithmeticException: integer overflow
+ari9 ! java.lang.ArithmeticException: / by zero
+ari10 ! java.lang.ArithmeticException: integer overflow
+str1 ! java.util.IllegalFormatConversionException: d != java.lang.String
+str2 ! java.util.MissingFormatArgumentException: Format specifier '%s'
+str3 ! java.util.UnknownFormatConversionException: Conversion = 'q'
+str4 ! java.lang.IllegalArgumentException: count is negative: -1
+str5 ! java.util.IllegalFormatConversionException: f != java.lang.Integer
+str6 ! java.util.UnknownFormatConversionException: Conversion = '5'
+str7 ! java.util.regex.PatternSyntaxException: Unclosed group near index 1
+(
+str8 ! java.util.regex.PatternSyntaxException: Unclosed character class near index 1
+[a
+ ^
+str9 ! java.lang.IndexOutOfBoundsException: No group 1
+str11 ! java.lang.IllegalArgumentException: No enum constant Messages.Color.NOPE
+str12 ! java.util.IllegalFormatConversionException: c != java.lang.String
+str13 ! java.lang.IllegalArgumentException: Not a valid Unicode code point: 0xFFFFFFFF
+str14 ! java.lang.IllegalArgumentException: Invalid UUID string: abc
+opt1 ! java.lang.NullPointerException: null
+opt2 ! java.util.NoSuchElementException: No value present
+opt3 ! java.lang.IllegalStateException: Duplicate key 1 (attempted merging values 2 and 2)
+opt4 ! java.lang.IllegalStateException: stream has already been operated upon or closed
+opt5 ! java.util.NoSuchElementException: No value present
+opt6 ! java.lang.NullPointerException: Cannot invoke "java.lang.Comparable.compareTo(Object)" because "c1" is null
+opt7 ! java.lang.UnsupportedOperationException: null
+opt8 ! java.lang.Exception: null
+opt9 ! java.lang.Exception: m
+opt10 ! java.lang.RuntimeException: java.lang.IllegalStateException: inner
+opt11 ! java.lang.AssertionError: 5
+arr1 ! java.lang.ArrayStoreException: java.lang.String
+arr2 ! java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+arr3 ! java.lang.ArrayStoreException: java.lang.Integer
+arr4 ! java.lang.ArrayIndexOutOfBoundsException: arraycopy: last destination index 2 out of bounds for int[1]

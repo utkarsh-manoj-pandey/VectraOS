@@ -1,0 +1,38 @@
+ann  |  31|    1.50|a+b
+eve  |  22|   -0.25|q
+Age(ParseIntError { kind: InvalidDigit })
+Score(ParseFloatError { kind: Invalid })
+Cols(2)
+Row {
+    name: "zed",
+    age: 1,
+    score: 2.0,
+    tags: [
+        "x",
+    ],
+}
+{
+  "a": 1,
+  "b": [true, null, "q\"\n\u0001é"],
+  "c": {
+    "d": -0.0025,
+    "e": []
+  }
+}
+Khoor, Zruog! abcxyz
+MCMXCIV=1994 MMXXIV=2024 XLIX=49 MMMCMXCIX=3999 
+3ab2c5de aaabccddddde
+265252859812191058636308480000000 65
+Ok("Hi Vectra x3!") Err("no q") Err("unclosed at 2")
+{"brown": 1, "dog": 1, "end": 1, "fox": 1, "lazy": 1, "quick": 1, "the": 3}
+abcdefghiklnoqrtuwxyz
+?dne eht !god yzal ehT .xof nworb kciuq ehT
+[(0, 'T'), (21, 'T')]
+3796
+olhe
+One Two
+["a", "b", "c"]
+["x", "1=2"] Some(("k", "v"))
+"c39fe2869278"
+"Test"
+-250

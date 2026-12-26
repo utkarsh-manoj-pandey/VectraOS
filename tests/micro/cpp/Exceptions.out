@@ -1,0 +1,17 @@
++f2 +f1 +f0 -f0 -f1 -f2 zero42
++f-1 -f-1 negative
++f1 +f0 -f0 -f1 [zero] outer 42
++a +b -b -a int 5
+text
+str
+vector::_M_range_check: __n (which is 5) >= this->size() (which is 3)
+stoi
+stoi
+basic_string::substr: __pos (which is 10) > this->size() (which is 3)
+2.5
++x +y -y -x boom
+10
+null
+=== exit 134
+terminate called after throwing an instance of 'MyErr'
+  what():  the end

@@ -1,0 +1,10 @@
+Device(7) Scanner Printer Copier
+copier=scanner+printer copier=scanner+printer scan7 copy print7 1
+~Copier ~Printer ~Scanner ~Device 
+Base::init Child::init child [child] work
+Child::done Base::done
+101 crtp 5
+A::f B::f A::g(int) B::g(str) A::f 211
+4 3 4 3 
+woof 13Dog no dog 03Cat std::bad_cast
+B::g(str) 11

@@ -1,0 +1,21 @@
+2024-03-01 true WEDNESDAY 59 29 FEBRUARY 2
+2023-03-28 2024-02-01 true -1 true 2023-02-28
+665 P1Y9M26D 95 1
+00:05:30 23 83730 08:00 00:00 true
+2024-12-31T23:59:59 2025-01-01T00:00 2024-12-31 23:59:59 4
+31/12/2024 23:59:59 | 31/12/2024 23:59:59 | 2023-02-01T10:20:30 | Wed, 28 Feb 2024 | Wednesday February 28, 24 | 11:59 PM | 2024-02-28
+PT2H15M 2 15 PT8H30M PT1H1M1.005S 48 PT0S
+Invalid date 'February 29' as '2023' is not a leap year
+Text '2023/01/01' could not be parsed at index 4
+Invalid value for MonthOfYear (valid values 1 - 12): 13
+THURSDAY FEBRUARY DECEMBER false 29 7
+1970-01-01T00:00:00Z 2023-11-14T22:13:20.123Z 2024-10-04 9
+[1970-01-01, 2024-02-28, 2025-12-24] 2025-12-24
+x
+HIGH LOW MID 1 2 [LOW, MID] [LOW, HIGH]
+No enum constant Dates.Level.NONE
+{LOW=2, HIGH=1}
+42|42   |00042|1,234,567|+5|ff|FF|10|1.234568e+04|3.142|      2.50|hi        |UP|c|true|%|
+a b b a0003.142|(5)| 5|0xff|d01
+x, y, z 50%
+int>0 long float double char str bool null int LocalDate 

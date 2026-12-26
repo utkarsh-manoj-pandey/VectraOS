@@ -1,0 +1,40 @@
+# The style of VectraOS: short things may stay on one line, long lines are cut at 120 columns.
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+ContinuationIndentWidth: 4
+PointerAlignment: Right
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AlignAfterOpenBracket: DontAlign
+AlignEscapedNewlines: Left
+AlignOperands: DontAlign
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+AlignConsecutiveMacros:
+  Enabled: true
+BinPackArguments: true
+BinPackParameters: BinPack
+BreakBeforeTernaryOperators: true
+BreakStringLiterals: false
+Cpp11BracedListStyle: false
+EmptyLineBeforeAccessModifier: Leave
+IndentCaseLabels: false
+IndentPPDirectives: None
+InsertBraces: false
+InsertNewlineAtEOF: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+PenaltyReturnTypeOnItsOwnLine: 1000
+ReflowComments: true
+SeparateDefinitionBlocks: Leave
+SortIncludes: Never
+SpaceAfterCStyleCast: false
+SpacesBeforeTrailingComments: 2
+StatementMacros: ['X']

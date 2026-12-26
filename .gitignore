@@ -1,0 +1,10 @@
+/.toolchain/
+/build/
+/dist/
+/third_party/*/
+!/third_party/README.md
+__pycache__/
+*.o
+*.d
+*.img
+*.iso

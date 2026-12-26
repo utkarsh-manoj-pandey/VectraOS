@@ -1,0 +1,20 @@
+1 + 2 * 3                  => (1 + (2 * 3)) = 7
+(1 + 2) * 3                => ((1 + 2) * 3) = 9
+2 ^ 3 ^ 2                  => (2 ^ (3 ^ 2)) = 512
+x = 5                      => x = 5 = 5
+x * -2 + 1                 => ((x * -2) + 1) = -9
+sqrt(16) + max(1, x, 3)    => (sqrt(16) + max(1, x, 3)) = 9
+sum()                      => sum() = -0
+1 / 0                      => (1 / 0) error: division by zero
+y + 1                      => (y + 1) error: undefined variable 'y'
+3 $ 4                      => parse error: line 1: unexpected character '$'
+sqrt(1, 2)                 => sqrt(1, 2) error: sqrt takes 1 argument, got 2
+(1 + 2                     => parse error: expected RParen, found Eof
+1.2.3                      => parse error: line 1: invalid float literal (1.2.3)
+foo(1)                     => foo(1) error: unknown function foo
+2 * pi                     => (2 * pi) = 6.283185307179586
+-2 ^ 2                     => -(2 ^ 2) = -4
+max()                      => max() error: max of nothing
+a = b = 3                  => a = b = 3 = 3
+a + b                      => (a + b) = 6
+[("a", 3.0), ("b", 3.0), ("x", 5.0)]

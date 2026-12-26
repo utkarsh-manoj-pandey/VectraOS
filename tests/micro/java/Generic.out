@@ -1,0 +1,43 @@
+ed4
+dcba
+underflow
+8 7 6 null
+brown=2 dog=8 fox=3 jumps=4 lazy=7 over=5 quick=1 the=6 
+[3 -> 2 -> 1] [n3 -> n2 -> n1] [1.5 -> 1.0 -> 0.5]
+init Rex Dog
+dog init 0
+dog block 3
+dog ctor 2 5
+dog ctor 1
+Puppy loaded
+init tiny Puppy
+dog init 0
+dog block 3
+dog ctor 2 5
+dog ctor 1
+init Tom Cat
+Dog:Rex says Woof5
+Puppy:tiny says woof5!
+Cat:Tom says Meow
+3 true Puppy Dog [] Generic$1
+[hi, hihi]
+[[7.0, 10.0], [15.0, 22.0]] true -990348319
+[1, 2, 5, 8] v5 {false=[1, 2], true=[5, 8]} 6.5 z1
+int int char int long double double Integer String varargs varargs varargs Object Object 
+102334155 {1=2, 3=4}
+5 [a, bb, ccc] 3 42
+hello from ref
+X12
+init Fn Dog
+dog init 0
+dog block 3
+dog ctor 2 5
+dog ctor 1
+5
+5
+both
+6
+{a={x=2}}
+126
+0;1;2;
+7 8 

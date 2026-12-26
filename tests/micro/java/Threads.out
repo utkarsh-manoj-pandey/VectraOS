@@ -1,0 +1,25 @@
+50500 400 worker-1
+30
+java.lang.IllegalStateException: in task | java.lang.IllegalStateException: in task
+2
+true true
+3000 3005 true 1 2 20
+31.5
+{a=3, b=2, c=1}
+cf 42
+-1
+all
+latched 0
+yyz
+28
+10
+T1 dies
+false main
+virtual
+true
+later
+in lock
+1
+7
+8
+610

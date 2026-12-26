@@ -1,0 +1,67 @@
+(1, -2) Point { x: 1, y: -2 } Point {
+    x: 1,
+    y: -2,
+}
+[     (1, -2)] [(1, -2)     ] [  (1, -2)   ] [**(1, -2)***] [1; -2]
+Unit Pair(3, "a\"b\n")
+Circle { r: 1.5 } Square(2.0) Nothing
+Circle {
+    r: 1.5,
+}
+Deep { name: "outer", points: [Point { x: 1, y: -2 }, Point { x: 3, y: 4 }], opt: Some(Deep { name: "", points: [], opt: None }) }
+Deep {
+    name: "outer",
+    points: [
+        Point {
+            x: 1,
+            y: -2,
+        },
+        Point {
+            x: 3,
+            y: 4,
+        },
+    ],
+    opt: Some(
+        Deep {
+            name: "",
+            points: [],
+            opt: None,
+        },
+    ),
+}
+$3.14 $2.00 $1.00|
+ff 0xff 000000ff 0x000000ff
+   42|42   | 42  |   42|00042|+42|+0042
+ab   |ab   | ab  |   ab|ab|---mid---
+1010 100 ff FF 0b101 0o10 0xff 0xFF 0000000101 0b00000101
+11111111 ffffffff 177770
+1.2345e3 1.2E-4 1e2 1.23e5
+1 0.1 1000000000000000000000 0.0000001 123456789.125
+1.0 0.1 1e21 1e-7 123456789.125
+NaN inf -inf -0
+0 2 2 0.2 1.000     3.14| 3.14    | +2.0 -0003.14
+1 2 1 n
+   3.14|        9|1.235|    3.1|   5
+{} {5}
+'a' '\n' '\''
+"tab\t quote\" back\\ nul\0 é 😀 \u{200b}" "it's"
+Some(1) None Ok(3)
+(1, "a", 2.5) ()
+[1, 2, 3] [Some("x"), None]
+(
+    1,
+    "a",
+)
+[
+    Some(
+        1,
+    ),
+    None,
+]
+01:02:03
+    true        c
+"hi"
+       1.5|1.5       |   1.5    |
+'\u{1}' 122
+=== exit 0
+to stderr 1

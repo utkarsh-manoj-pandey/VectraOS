@@ -1,0 +1,35 @@
+Res1 2 1
+01
+~Res1 1
+Res2 122 Res3 ~Res2 
+~Res3 
+5 0-14
+bad optional access
+int 5
+string hi
+11hi
+2.5
+no int
+std::get: wrong index for variant
+d2.5
+5any1
+bad any_cast
+1011
+alloc move 05 alloc move= 
+free free 
+0 10 20 
+20
+15
+world1114
+a2 b0 
+2
+15
+31c
+7seven
+3.5xy
+105
+93
+12
+iife 1000000 10 31 raw\n"x"
+12
+a

@@ -1,0 +1,22 @@
+8 "3 4 x 5"
+12
+1> ok 5
+2> ok -2
+3> Bad("empty")
+4> ok 12
+5> Bad("x1: invalid digit found in string")
+6> no such name
+7> 
+  apple   |    12
+  pear    |    -2
+8> Bad("unknown command: foo")
+9> ok 1
+10> gone
+11> bye
+rest "left over\nlast"
+[9, 4]
+custom Custom { kind: Other, error: "custom" } Other
+invalid digit found in string | ParseIntError { kind: InvalidDigit }
+No such file or directory (os error 2) NotFound
+=== exit 3
+to stderr

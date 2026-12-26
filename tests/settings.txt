@@ -1,0 +1,362 @@
+wallpaper | button Your own picture / folder-open|Choose… | asks “Choose a wallpaper”
+wallpaper | tab Your own picture / 0 Fit | wall_fit=1
+wallpaper | tab Your own picture / 0 Tile | wall_fit=2
+wallpaper | card Daybreak | wallpaper=daybreak
+wallpaper | card Fjord | wallpaper=fjord
+wallpaper | card Neon Horizon | wallpaper=neon
+wallpaper | card Misty Forest | wallpaper=forest
+wallpaper | card Ember | wallpaper=ember
+wallpaper | card Sakura | wallpaper=sakura
+wallpaper | card Lagoon | wallpaper=lagoon
+wallpaper | card Dunes | wallpaper=dunes
+wallpaper | card Graphite | wallpaper=graphite
+wallpaper | card Paper | wallpaper=paper
+wallpaper | card Deep Space | wallpaper=planet
+wallpaper | card Teal | wallpaper=teal
+wallpaper | card Black | wallpaper=black
+wallpaper | card Nebula | wallpaper=nebula
+wallpaper | card Peach | wallpaper=peach
+wallpaper | card Mint | wallpaper=mint
+wallpaper | card Dusk | wallpaper=dusk
+wallpaper | card Alpine Morning | wallpaper=alps
+wallpaper | card Silk | wallpaper=silk
+wallpaper | card Contour Dark | wallpaper=contour
+wallpaper | card Contour Light | wallpaper=contour-light
+wallpaper | card Facets | wallpaper=facets
+wallpaper | card City Lights | wallpaper=bokeh
+wallpaper | card VectraOS Dark | wallpaper=vectra
+wallpaper | card VectraOS Light | wallpaper=vectra-light
+wallpaper | card own.bmp | wallpaper=/home/Pictures/own.bmp
+themes | card Daylight | theme=Daylight; dark=0; accent=2F6BFF; wallpaper=daybreak; panel=1; radius=10; term_theme=Paper; sound: click
+themes | card Nordic | theme=Nordic; accent=88C0D0; wallpaper=fjord; style=1; icons=Flat; deco=3; panel=1; radius=6; sounds=Soft; sound: click
+themes | card Neon Night | theme=Neon Night; accent=FF3D9A; wallpaper=neon; style=2; icons=Neon; deco=4; cursor=Neon; panel=2; radius=10; sounds=Retro; sound: click
+themes | card Forest | theme=Forest; accent=4ADE80; wallpaper=forest; icons=Circle; deco=1; deco_left=1; radius=14; sounds=Marimba; sound: click
+themes | card Ember | theme=Ember; accent=FF7A3D; wallpaper=ember; style=3; cursor=Accent; panel=2; sounds=Marimba; sound: click
+themes | card Sakura | theme=Sakura; dark=0; accent=EC5F9B; wallpaper=sakura; icons=Pastel; deco=1; deco_left=1; cursor=Round; radius=16; sounds=Glass; term_theme=Paper; sound: click
+themes | card Lagoon | theme=Lagoon; dark=0; accent=0EA5A4; wallpaper=lagoon; style=3; icons=Circle; panel=2; radius=14; sounds=Glass; term_theme=Paper; sound: click
+themes | card Marigold | theme=Marigold; dark=0; accent=E8890C; wallpaper=dunes; panel=3; sounds=Marimba; term_theme=Paper; sound: click
+themes | card Graphite | theme=Graphite; accent=A3ADBF; wallpaper=graphite; style=1; icons=Mono; deco=2; cursor=Classic; panel=1; glass=0; radius=4; sounds=Soft; sound: click
+themes | card Paper | theme=Paper; dark=0; accent=3B4256; wallpaper=paper; style=2; icons=Paper; deco=3; cursor=Classic; panel=4; glass=0; radius=4; sounds=Soft; term_theme=Paper; sound: click
+themes | card Deep Space | theme=Deep Space; accent=5AA9FF; wallpaper=planet; style=3; icons=Line; cursor=Aura Light; sounds=Glass; sound: click
+themes | card Retro | theme=Retro; dark=0; accent=0B4DA2; wallpaper=teal; style=4; icons=Flat; deco=5; cursor=Classic; panel=1; glass=0; radius=0; sounds=Retro; term_theme=Paper; sound: click
+themes | card High Contrast | theme=High Contrast; accent=FFD400; wallpaper=black; style=2; icons=Line; deco=2; cursor=Aura Light; panel=1; glass=0; radius=4; sound: click
+icons | card Circle | icons=Circle
+icons | card Flat | icons=Flat
+icons | card Line | icons=Line
+icons | card Mono | icons=Mono
+icons | card Pastel | icons=Pastel
+icons | card Neon | icons=Neon
+icons | card Paper | icons=Paper
+icons | card Aura Light | cursor=Aura Light
+icons | card Classic | cursor=Classic
+icons | card Accent | cursor=Accent
+icons | card Neon | cursor=Neon
+icons | card Round | cursor=Round
+icons | slider Size of the pointer / 24 16 64 | cursor_size=56
+panel | card Taskbar | panel=1
+panel | card Island | panel=2
+panel | card Side dock | panel=3
+panel | card Minimal | panel=4
+panel | slider Size of the icons / 48 28 80 | dock_size=72
+panel | toggle Magnify under the pointer / 1 | dock_zoom=0
+panel | toggle Hide when a window is large / 0 | panel_hide=1
+panel | button Files / close| | pinned=browser terminal editor writer settings
+panel | button Veil / close| | pinned=files terminal editor writer settings
+panel | button Veil / arrow-up| | pinned=browser files terminal editor writer settings
+panel | button Terminal / close| | pinned=files browser editor writer settings
+panel | button Terminal / arrow-up| | pinned=files terminal browser editor writer settings
+panel | button Forge / close| | pinned=files browser terminal writer settings
+panel | button Forge / arrow-up| | pinned=files browser editor terminal writer settings
+panel | button Writer / close| | pinned=files browser terminal editor settings
+panel | button Writer / arrow-up| | pinned=files browser terminal writer editor settings
+panel | button Settings / close| | pinned=files browser terminal editor writer
+panel | button Settings / arrow-up| | pinned=files browser terminal editor settings writer
+panel | list 0 Add an app… | pinned=files browser terminal editor writer settings sheets
+panel | list Number of workspaces / 3 1 | workspaces=5
+panel | toggle Overview in the corner / 1 | hot_corner=0
+panel | slider Space between snapped windows / 8 0 32 | tile_gap=27
+panel | toggle Icons on the desktop / 1 | desktop_icons=0
+widgets | toggle Clock / 1 | widgets=6
+widgets | toggle Calendar / 1 | widgets=5
+widgets | toggle System / 1 | widgets=3
+widgets | toggle Analogue clock / 0 | widgets=15
+widgets | toggle Note / 0 | widgets=23
+widgets | toggle Storage / 0 | widgets=39
+sound | button Test card / volume| | sound	60	1	50; sound: volume
+sound | slider Test card / 60 0 100 | sound	82	0	50; sound	82	0	50; sound: volume
+sound | slider Microphone / 50 0 100 | sound	60	0	82; sound	60	0	82
+sound | button Test / play|Play | sound: startup
+sound | toggle Play sounds / 1 | ui_sounds=0
+sound | card Warm wood | sounds=Marimba; sound: login
+sound | card Bright bells | sounds=Glass; sound: login
+sound | card Eight bits | sounds=Retro; sound: login
+sound | card Quiet and round | sounds=Soft; sound: login
+sound | card Nothing at all | sounds=Silent; sound: login
+sound | button play|Startup | sound: startup
+sound | button Startup / play|Login | sound: login
+sound | button Startup / play|Logout | sound: logout
+sound | button Startup / play|Notify | sound: notify
+sound | button Startup / play|Error | sound: error
+sound | button play|Volume | sound: volume
+sound | button Volume / play|Click | sound: click
+sound | button Volume / play|Screenshot | sound: screenshot
+sound | button Volume / play|Trash | sound: trash
+sound | button Volume / play|Lock | sound: lock
+sound | button play|Unlock | sound: unlock
+sound | button Unlock / play|Plug | sound: plug
+sound | button Unlock / play|Unplug | sound: unplug
+sound | button Unlock / play|Alarm | sound: alarm
+sound | button Unlock / play|Done | sound: done
+splash | card Aurora | bootconf	splash	aurora; says “Shown at the next start.”
+splash | card Daylight | bootconf	splash	daylight; says “Shown at the next start.”
+splash | card Neon | bootconf	splash	neon; says “Shown at the next start.”
+splash | card Ember | bootconf	splash	ember; says “Shown at the next start.”
+splash | card Forest | bootconf	splash	forest; says “Shown at the next start.”
+splash | card Minimal | bootconf	splash	minimal; says “Shown at the next start.”
+splash | card net: eth0 up | bootconf	splash	text; says “Shown at the next start.”
+splash | card Pulse | splash=1
+splash | card Bars | splash=2
+splash | card Rise | splash=3
+splash | card None | splash=4
+splash | card 10:08 | login=1
+splash | card Welcome back | login=2
+splash | card 10:08 | login=3
+splash | button Use my theme on the login screen / Apply | greeter	# VectraOS desktop settings, written by the Settings app; theme=Aurora; dark=1; accent=7C5CFF; wallpaper=aurora; wall_fit=0; style=0; icons=Aura; deco=0; deco_left=0; cursor=Aura; cursor_size=24; panel=0; panel_side=0; panel_hide=0; dock_size=48; dock_zoom=1; glass=1; anim=0; radius=12; scale=0; font_size=13; sounds=Aura; ui_sounds=1; splash=0; widgets=7; widget_pos=; login=0; clock24=1; clock_sec=0; date_fmt=0; night=0; night_warm=0.45; keymap=us; keymaps=us; repeat_delay=400; repeat_rate=30; mouse_speed=1; natural_scroll=0; left_handed=0; dbl_ms=400; lock_min=10; blank_min=5; dnd=0; show_hidden=0; desktop_icons=1; pinned=files browser terminal editor writer settings; workspaces=4; focus_mode=0; tile_gap=8; term_theme=Aura; term_glass=1; micro=auto; welcome=1; search=DuckDuckGo; tracker_block=1; mode=; home_page=about:start; hot_corner=1; battery=0; ; says “The login screen now looks like your desktop.”
+terminal | toggle Transparent background / 1 | term_glass=0
+terminal | card src | term_theme=Paper
+terminal | card src | term_theme=Nord
+terminal | card src | term_theme=Solar Dark
+terminal | card src | term_theme=Solar Light
+terminal | card src | term_theme=Coffee
+terminal | card src | term_theme=Candy
+terminal | card src | term_theme=Green Screen
+terminal | card src | term_theme=Amber
+terminal | card src | term_theme=Commander
+display | list Resolution / -1 1024 × 768 | bootconf	resolution	1024x768; says “Used from the next start on.”
+display | list Size of everything / 0 Automatic | scale=1
+display | toggle Night light / 0 | night=1
+display | list Turn the screen dark / 2 1 minute | blank_min=10
+display | list Lock the screen / 3 1 minute | lock_min=15
+network | toggle Wired network  (eth0) / 1 | network	eth0	off
+network | button Wired network  (eth0) / Configure | shows “Close”; shows “1 Automatic”; shows “0 Manual”
+network | toggle USB network or phone  (usb0) / 0 | network	usb0	dhcp
+network | button USB network or phone  (usb0) / Configure | shows “Close”; shows “0 Automatic”; shows “1 Manual”
+network | text Name of this computer / vectra | shows “17”
+network | button Own name servers / Save | dns	; says “Name servers saved.”
+network | text Own name servers / 9.9.9.9, 1.1.1.1 | shows “17”
+network | button Test the connection / Test | the page has other controls
+input | list 0 Add a layout… | keymaps=us uk
+input | slider Delay until a held key repeats / 400 150 1000 | repeat_delay=850
+input | slider Speed of repeating / 30 5 60 | repeat_rate=50
+input | text Try it here / Type or hold a key | shows “17”
+input | slider Speed of the pointer / 1 0.25 3 | mouse_speed=2.53222
+input | toggle Left-handed / 0 | left_handed=1
+input | toggle Reversed scrolling / 0 | natural_scroll=1
+input | double Double-click speed / 0 | shows “1”
+input | slider Double-click speed / 400 150 900 | dbl_ms=760
+apps | toggle Do not disturb / 0 | dnd=1
+apps | toggle Welcome window / 1 | welcome=0
+apps | list 0 Add an app… | autostart: files
+users | button Bob / trash| | asks “Remove this account?”
+users | button Your name / Change… | asks “Your name”
+users | button Your password / Change… | asks “Change your password”
+users | button Add a person / Add… | asks “Add a person”
+users | toggle Log in automatically / 0 | autologin	1
+security | button Passphrase of the disk / Change… | asks “New passphrase for the disk”
+security | toggle Block connections from outside / 1 | firewall	0	22	8080; says “Firewall settings saved.”
+security | button Open ports / Save | firewall	1	22	8080; says “Firewall settings saved.”
+security | text Open ports / 22, 8080 | shows “17”
+security | toggle Block trackers in Veil / 1 | tracker_block=0
+storage | button Disks / Open | launch: disks
+storage | button Documents / folder-open| | launch: files '/home/Documents'
+storage | button Pictures / folder-open| | launch: files '/home/Pictures'
+storage | button Music / folder-open| | launch: files '/home/Music'
+storage | button Videos / folder-open| | launch: files '/home/Videos'
+storage | button Downloads / folder-open| | launch: files '/home/Downloads'
+storage | button Desktop / folder-open| | launch: files '/home/Desktop'
+languages | list Forge runs programs with / 0 Automatic | micro=micro
+languages | button What is installed / Open | launch: languages
+languages | button Write a program / Open | launch: editor
+about | button Copy these details / Copy | copied: 8 lines; says “Copied.”
+about | button Help / Open | launch: help
+about | button Start over / Reset… | asks “Reset the look of the desktop?”
+panel at the bottom | card Dock and bar | panel=0
+panel at the bottom | card Island | panel=2
+panel at the bottom | card Side dock | panel=3
+panel at the bottom | card Minimal | panel=4
+panel at the bottom | tab Position / 0 Top | panel_side=1
+panel at the bottom | slider Size of the icons / 48 28 80 | dock_size=72
+panel at the bottom | toggle Magnify under the pointer / 1 | dock_zoom=0
+panel at the bottom | toggle Hide when a window is large / 0 | panel_hide=1
+panel at the bottom | button Files / close| | pinned=browser terminal editor writer settings
+panel at the bottom | button Veil / close| | pinned=files terminal editor writer settings
+panel at the bottom | button Veil / arrow-up| | pinned=browser files terminal editor writer settings
+panel at the bottom | button Terminal / close| | pinned=files browser editor writer settings
+panel at the bottom | button Terminal / arrow-up| | pinned=files terminal browser editor writer settings
+panel at the bottom | button Forge / close| | pinned=files browser terminal writer settings
+panel at the bottom | button Forge / arrow-up| | pinned=files browser editor terminal writer settings
+panel at the bottom | button Writer / close| | pinned=files browser terminal editor settings
+panel at the bottom | button Writer / arrow-up| | pinned=files browser terminal writer editor settings
+panel at the bottom | button Settings / close| | pinned=files browser terminal editor writer
+panel at the bottom | button Settings / arrow-up| | pinned=files browser terminal editor settings writer
+panel at the bottom | list 0 Add an app… | pinned=files browser terminal editor writer settings sheets
+panel at the bottom | list Number of workspaces / 3 1 | workspaces=5
+panel at the bottom | toggle Overview in the corner / 1 | hot_corner=0
+panel at the bottom | slider Space between snapped windows / 8 0 32 | tile_gap=27
+panel at the bottom | toggle Icons on the desktop / 1 | desktop_icons=0
+panel at the side | card Dock and bar | panel=0
+panel at the side | card Taskbar | panel=1
+panel at the side | card Island | panel=2
+panel at the side | card Minimal | panel=4
+panel at the side | tab Position / 0 Right | panel_side=1
+panel at the side | slider Size of the icons / 48 28 80 | dock_size=72
+panel at the side | toggle Magnify under the pointer / 1 | dock_zoom=0
+panel at the side | toggle Hide when a window is large / 0 | panel_hide=1
+panel at the side | button Files / close| | pinned=browser terminal editor writer settings
+panel at the side | button Veil / close| | pinned=files terminal editor writer settings
+panel at the side | button Veil / arrow-up| | pinned=browser files terminal editor writer settings
+panel at the side | button Terminal / close| | pinned=files browser editor writer settings
+panel at the side | button Terminal / arrow-up| | pinned=files terminal browser editor writer settings
+panel at the side | button Forge / close| | pinned=files browser terminal writer settings
+panel at the side | button Forge / arrow-up| | pinned=files browser editor terminal writer settings
+panel at the side | button Writer / close| | pinned=files browser terminal editor settings
+panel at the side | button Writer / arrow-up| | pinned=files browser terminal writer editor settings
+panel at the side | button Settings / close| | pinned=files browser terminal editor writer
+panel at the side | button Settings / arrow-up| | pinned=files browser terminal editor settings writer
+panel at the side | list 0 Add an app… | pinned=files browser terminal editor writer settings sheets
+panel at the side | list Number of workspaces / 3 1 | workspaces=5
+panel at the side | toggle Overview in the corner / 1 | hot_corner=0
+panel at the side | slider Space between snapped windows / 8 0 32 | tile_gap=27
+panel at the side | toggle Icons on the desktop / 1 | desktop_icons=0
+night light | list Resolution / -1 1024 × 768 | bootconf	resolution	1024x768; says “Used from the next start on.”
+night light | list Size of everything / 0 Automatic | scale=1
+night light | toggle Night light / 1 | night=0
+night light | slider Warmth / 0.45 0.05 1 | night_warm=0.838402
+night light | list Turn the screen dark / 2 1 minute | blank_min=10
+night light | list Lock the screen / 3 1 minute | lock_min=15
+two keyboards | button English (US) / close| | keymap=de; keymaps=de
+two keyboards | button German / close| | keymaps=us
+two keyboards | button German / Use | keymap=de
+two keyboards | list 0 Add a layout… | keymaps=us de uk
+two keyboards | slider Delay until a held key repeats / 400 150 1000 | repeat_delay=850
+two keyboards | slider Speed of repeating / 30 5 60 | repeat_rate=50
+two keyboards | text Try it here / Type or hold a key | shows “17”
+two keyboards | slider Speed of the pointer / 1 0.25 3 | mouse_speed=2.53222
+two keyboards | toggle Left-handed / 0 | left_handed=1
+two keyboards | toggle Reversed scrolling / 0 | natural_scroll=1
+two keyboards | double Double-click speed / 0 | shows “1”
+two keyboards | slider Double-click speed / 400 150 900 | dbl_ms=760
+moved widgets | toggle Clock / 1 | widgets=6
+moved widgets | toggle Calendar / 1 | widgets=5
+moved widgets | toggle System / 1 | widgets=3
+moved widgets | toggle Analogue clock / 0 | widgets=15
+moved widgets | toggle Note / 0 | widgets=23
+moved widgets | toggle Storage / 0 | widgets=39
+moved widgets | button Positions / Reset | widget_pos=
+live | button Bob / trash| | asks “Remove this account?”
+live | button Your name / Change… | asks “Your name”
+live | button Your password / Change… | asks “Change your password”
+live | button Add a person / Add… | asks “Add a person”
+live | toggle Log in automatically / 1 | says “Install VectraOS first.”
+live boot | card Aurora | says “Install VectraOS first.”
+live boot | card Daylight | says “Install VectraOS first.”
+live boot | card Neon | says “Install VectraOS first.”
+live boot | card Ember | says “Install VectraOS first.”
+live boot | card Forest | says “Install VectraOS first.”
+live boot | card Minimal | says “Install VectraOS first.”
+live boot | card net: eth0 up | says “Install VectraOS first.”
+live boot | card Pulse | splash=1
+live boot | card Bars | splash=2
+live boot | card Rise | splash=3
+live boot | card None | splash=4
+live boot | card 10:08 | login=1
+live boot | card Welcome back | login=2
+live boot | card 10:08 | login=3
+network open | toggle Wired network  (eth0) / 1 | network	eth0	off
+network open | button Wired network  (eth0) / Close | the page has other controls
+network open | tab Address / 0 Manual | shows “0 Automatic”; shows “1 Manual”; shows “10.0.2.15”
+network open | button Save the settings / Save | network	eth0	dhcp; says “Network settings saved.”
+network open | toggle USB network or phone  (usb0) / 0 | network	usb0	dhcp
+network open | button USB network or phone  (usb0) / Configure | shows “0 Automatic”; shows “1 Manual”; shows “192.168.1.2”
+network open | text Name of this computer / vectra | shows “17”
+network open | button Own name servers / Save | dns	; says “Name servers saved.”
+network open | text Own name servers / 9.9.9.9, 1.1.1.1 | shows “17”
+network open | button Test the connection / Test | the page has other controls
+network by hand | toggle Wired network  (eth0) / 1 | network	eth0	off
+network by hand | button Wired network  (eth0) / Close | the page has other controls
+network by hand | tab Address / 0 Automatic | shows “1 Automatic”; shows “0 Manual”
+network by hand | text Address / 10.0.2.15 | shows “17”
+network by hand | text Address / 255.255.255.0 | shows “17”
+network by hand | text Router / 10.0.2.2 | shows “17”
+network by hand | text Router / 10.0.2.2 | shows “17”
+network by hand | button Save the settings / Save | network	eth0	10.0.2.15	255.255.255.0	10.0.2.2	10.0.2.2; says “Network settings saved.”
+network by hand | toggle USB network or phone  (usb0) / 0 | network	usb0	dhcp
+network by hand | button USB network or phone  (usb0) / Configure | shows “192.168.1.2”; shows “192.168.1.2”; shows “192.168.1.2”
+network by hand | text Name of this computer / vectra | shows “17”
+network by hand | button Own name servers / Save | dns	; says “Name servers saved.”
+network by hand | text Own name servers / 9.9.9.9, 1.1.1.1 | shows “17”
+network by hand | button Test the connection / Test | the page has other controls
+a person | Add a person → >Asha Rao → =tab → >asha → =tab → >pass word → button Add | adduser	asha	Asha Rao	pass word	0; says “The account is ready.”
+a person as administrator | Add a person → >Asha Rao → =tab → >asha → =tab → >pass word → checkbox → button Add | adduser	asha	Asha Rao	pass word	1; says “The account is ready.”
+a person after all not | Add a person → >Asha Rao → =tab → >asha → =tab → >pass word → Cancel | NOTHING
+a person without a name | Add a person → >Asha Rao → button Add | asks “Add a person”; “A login name is missing.”
+a person with a short password | Add a person → >Asha Rao → =tab → >asha → =tab → >abc → button Add | asks “Add a person”; “Use at least 4 characters for the password.”
+a password | Your password → >old one → =tab → >new one → =tab → >new one → button Change | password	old one	new one; says “Your password is changed.”
+a password typed wrong | Your password → >old one → =tab → >new one → =tab → >new onee → button Change | asks “Change your password”; “The new passwords are different.”
+a password too short | Your password → >old one → =tab → >abc → =tab → >abc → button Change | asks “Change your password”; “Use at least 4 characters.”
+a name | Your name → =ctrl+a → >Demo the Second → =enter | fullname	Demo the Second; says “Your name is changed.”
+a name after all not | Your name → >x → =esc | NOTHING
+remove a person | Bob → button Remove | deluser	bob; says “The account is removed. Its files stay in /home.”
+keep a person | Bob → button Keep | NOTHING
+a passphrase | Passphrase of → >old one → =tab → >new one 2 → =tab → >new one 2 → button Change | cryptchange		old one	new one 2; bootconf	keymap	de; says “The disk has a new passphrase.”
+a passphrase typed wrong | Passphrase of → >old one → =tab → >new one 2 → =tab → >new one 3 → button Change | asks “New passphrase for the disk”; “The new passphrases are different.”
+a short passphrase | Passphrase of → >old one → =tab → >short → =tab → >short → button Change | asks “New passphrase for the disk”; “Use at least 8 characters.”
+start over | Start over → button Reset | theme=Aurora; style=0; anim=1; blank_min=5; welcome=0
+start over after all not | Start over → button Keep | NOTHING
+open ports | text Open ports → =ctrl+a → >80, 443 99999 abc → button Open ports | firewall	1	80	443; says “Firewall settings saved.”
+a computer name | text Name of → =ctrl+a → >lab-pc → button Name of | hostname	lab-pc; says “The computer has a new name.”
+own name servers | text Own name → >9.9.9.9, 1.1.1.1 → button Own name | dns	9.9.9.9, 1.1.1.1; says “Name servers saved.”
+find a page | text Search → >firewall → =enter → text Open ports → >1 → button Open ports | firewall	1	22; says “Firewall settings saved.”
+look | tab Light or dark / 0 sun:Light | dark=0; term_theme=Paper
+look | card 0 #2F6BFF | accent=2F6BFF
+look | card 0 #0EA5E9 | accent=0EA5E9
+look | card 0 #0EA5A4 | accent=0EA5A4
+look | card 0 #22C55E | accent=22C55E
+look | card 0 #84CC16 | accent=84CC16
+look | card 0 #EAB308 | accent=EAB308
+look | card 0 #F97316 | accent=F97316
+look | card 0 #EF4444 | accent=EF4444
+look | card 0 #EC4899 | accent=EC4899
+look | card 0 #D946EF | accent=D946EF
+look | card 0 #64748B | accent=64748B
+look | text 7C5CFF | shows “17”
+look | card Text field | style=1
+look | card Text field | style=2
+look | card Text field | style=3
+look | card Text field | style=4
+look | slider Round corners / 12 0 20 | radius=17
+look | slider Text size / 13 10 20 | font_size=18.5
+look | toggle Transparency / 1 | glass=0
+look | toggle Animations / 0 | anim=1
+look | card Pebbles | deco=1
+look | card Square | deco=2
+look | card Slim | deco=3
+look | card Bars | deco=4
+look | card Retro | deco=5
+look | tab Side of the buttons / 0 Left | deco_left=1
+time | button Set the clock / Set | time	(now); says “The clock is set.”
+time | text Set the clock / (now) | shows “17”
+time | toggle 24 hours / 1 | clock24=0
+time | toggle Show seconds / 0 | clock_sec=1
+time | list Date format / 0 Thu 24 Dec | date_fmt=1
+time | text Search for a city or country | shows “17”
+time | row Abidjan / Ivory Coast | timezone	GMT0
+time | row Abu Dhabi / Emirates | timezone	<+04>-4
+time | row Accra / Ghana | timezone	GMT0
+time | row Addis Ababa / Ethiopia | timezone	EAT-3
+time | row Adelaide / Australia | timezone	ACST-9:30ACDT,M10.1.0,M4.1.0/3
+time | row Algiers / Algeria | timezone	CET-1
+a time zone | Search for → >kolk → row | timezone	IST-5:30
+a clock without sense | text Set the clock → =ctrl+a → >tomorrow → button Set | says “Write it like this: (now)”
+an own accent | text 7C5CFF → =ctrl+a → >00aa55 | accent=00aa55
+an accent that is none | text 7C5CFF → =ctrl+a → >00aa5 | shows “00aa5”

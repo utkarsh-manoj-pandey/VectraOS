@@ -1,0 +1,14 @@
++one copy one copy One -one = move One +two =& -null copy One [One] -One move One [One] -One +tmp [tmp] -tmp 3
+Buffer index 9
+-null -One -two 0
+acd11133c
++p +q move p -null move q -null +r 34r
+pqr
+-r -q -p 
+10 20 30 40 50 60 70 80 4
+A B C | ~C ~B ~A 
+A T ~A no T
+A A ~A ~A 
++heap -heap 0
++static +last 
+-last -static 

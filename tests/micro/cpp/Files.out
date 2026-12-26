@@ -1,0 +1,23 @@
+113
+Ann     | 21|  1.70
+Bob     | 34|  2.35
+Cy      | 19|  3.00
+37 41
+Ann 4
+65793 12
+bin in.txt sub/ 01 ".txt" out 5
+10
+0003.142|+7|0xff|0b00000101|   mid   |ab****|   r|true|z|1.234568e+04
+1 2 1 {} Ann!
+0.33333334 0.667 1e+100
+5
+2026-12-24 18:05 001 24.12.26
+~zero ~one ~two bottom
+outer <- inner
+vector::_M_range_check: __n (which is 5) >= this->size() (which is 3)
+42   2.2|ab   |00042|ff|q|%|str
+433.5word 1
+x1
+bye
+=== exit 3
+

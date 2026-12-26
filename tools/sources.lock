@@ -1,0 +1,74 @@
+{
+ "bearssl": {
+  "url": "https://bearssl.org/bearssl-0.6.tar.gz",
+  "sha256": "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14"
+ },
+ "dr_libs/dr_flac.h": {
+  "url": "https://raw.githubusercontent.com/mackron/dr_libs/09e1d68709127b32e74c0029e04198df6ee0b4b2/dr_flac.h",
+  "sha256": "bd569c910a7c465e481fd50af84e2871e81e2154e30ac510d98f953cc0d5a546"
+ },
+ "dr_libs/dr_mp3.h": {
+  "url": "https://raw.githubusercontent.com/mackron/dr_libs/7f032b984ae5dd3ab8a58721375aca9200f91965/dr_mp3.h",
+  "sha256": "bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87b33b16212570"
+ },
+ "dr_libs/dr_wav.h": {
+  "url": "https://raw.githubusercontent.com/mackron/dr_libs/dfbebc36e7a17a0f9511798c1bd77d96f0e74413/dr_wav.h",
+  "sha256": "b5e762adf507b1d7ed02bc479475b5520a80522f32fa8e25701c4279e50f5969"
+ },
+ "inter": {
+  "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
+  "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+ },
+ "jetbrains-mono": {
+  "url": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+  "sha256": "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
+ },
+ "liberation-fonts": {
+  "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+  "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+ },
+ "limine": {
+  "url": "https://github.com/limine-bootloader/limine/releases/download/v12.12.0/limine-binary.tar.xz",
+  "sha256": "112c67884dcd7c9d3c2305fa039776915ac1bd7d3eb971cb3e744ebb9218ad30"
+ },
+ "limine-protocol/limine.h": {
+  "url": "https://raw.githubusercontent.com/limine-bootloader/limine-protocol/877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157/include/limine.h",
+  "sha256": "bd2fa78d45353725952d7f9bd1fec17e3e19e4721af95f961d4d6b9285a1ffeb"
+ },
+ "lua": {
+  "url": "https://github.com/lua/lua/archive/refs/tags/v5.5.1.tar.gz",
+  "sha256": "ffed0b0e2987e66b0142491b26c63170ffd2d86e425ff3703799f4933fd91810"
+ },
+ "micropython": {
+  "url": "https://github.com/micropython/micropython/releases/download/v1.29.0/micropython-1.29.0.tar.xz",
+  "sha256": "d925a7c664e79a2bdf3dfcb285ba5e2237041cc35a0bd4ee573b6c5711efeca0"
+ },
+ "miniz": {
+  "url": "https://github.com/richgel999/miniz/releases/download/3.1.0/miniz-3.1.0.zip",
+  "sha256": "f9d3e769ec5fd5583955a3c22eea457fe806be0d507805966d1a5b0410c77dda"
+ },
+ "pl_mpeg/pl_mpeg.h": {
+  "url": "https://raw.githubusercontent.com/phoboslab/pl_mpeg/c871f2be022ece7ef4f64230b4fb8e1fb9eb6023/pl_mpeg.h",
+  "sha256": "3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9"
+ },
+ "quickjs": {
+  "url": "https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz",
+  "sha256": "28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd"
+ },
+ "stb/stb_image.h": {
+  "url": "https://raw.githubusercontent.com/nothings/stb/1da9ade1e66195252114f5da497f244704a6c58d/stb_image.h",
+  "sha256": "dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020"
+ },
+ "stb/stb_image_write.h": {
+  "url": "https://raw.githubusercontent.com/nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_image_write.h",
+  "sha256": "5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b"
+ },
+ "stb/stb_truetype.h": {
+  "url": "https://raw.githubusercontent.com/nothings/stb/9f755b604db3492df2cbeb39bf84b81e3e3932e3/stb_truetype.h",
+  "sha256": "428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f"
+ },
+ "tinycc": {
+  "url": "https://github.com/TinyCC/tinycc/archive/812efdd02eca37ff7602602550f1752f367ef38e.tar.gz",
+  "sha256": "85bb1d5d3a1bb03cce6584c2ddb6cc20efeffddaa859ced8719c7506d8cf24ae"
+ }
+}

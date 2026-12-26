@@ -1,0 +1,53 @@
+21 16 Some((8, 'ö'))
+HELLO, WÖRLD! 你好 hello, wörld! 你好 HeLLo, WörLd! 你好
+Some(7) None Some(11)
+true true true
+["Hello", "Wörld! 你好"]
+["a", "b", "", "c"]
+["a", "b,,c"]
+["c", "", "b", "a"]
+"pad"
+"pad  " "abc"
+Some("body") None
+Some(("key", "value=x"))
+["line1", "line2", "line3"]
+cba
+ababab
+[97, 98, 99]
+Ok(42)
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: Empty }) Err(ParseIntError { kind: PosOverflow })
+Ok(3.5) Err(ParseFloatError { kind: Invalid })
+Ok(true) Err(ParseBoolError)
+Ok('a') Err(ParseCharError { kind: TooManyChars })
+YZabc Some('d') X
+YZa false
+"" true
+foobarbaz oob
+f00barbaz
+[(1, 'o'), (2, 'o'), (4, 'a'), (7, 'a')]
+true true
+Some(7) Some(15) c
+Some('7')
+ab
+a-b-c
+[4, 3, 1, 6, 4]
+Hello World
+Greater true
+true
+["a", "b", "", "c"]
+["two", "one"]
+Ok("hi")
+[195, 169]
+true
+2
+[(1, "b"), (4, "b")]
+    é|你    | ab  |
+brown
+wkh txlfn eurzq ira
+raw "quoted" \n
+line one continued
+98
+[98, 121, 0, 116, 101, 115]
+2 true SS
+250
+"Al"     Al 2

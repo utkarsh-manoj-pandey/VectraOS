@@ -1,0 +1,18 @@
+ 1: transfer 100 101 250 -> ok
+ 2: withdraw 101 490 -> ok
+ 3: deposit 102 -5 -> logic error: amount must be positive
+ 4: withdraw 102 499.99 -> ok
+ 5: transfer 100 999 1 -> logic error: no account 999
+ 6: foo -> logic error: unknown command 'foo'
+ 7: withdraw 100 12.345 -> ok
+ 8: month -> ok
+Savings    100    Alice      740.73
+     withdraw    250.00 (large)
+     withdraw     12.35
+     interest      3.07 (monthly)
+Checking   101      Bob      -39.50
+      deposit    250.00
+     withdraw    490.00 (large)
+Checking   102    Carol     -499.99
+     withdraw    499.99 (large)
+3 accounts, total 201.24, Alice 740.73, Bob 10.50

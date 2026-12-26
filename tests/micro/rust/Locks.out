@@ -1,0 +1,16 @@
+true true
+poisoned lock: another task failed inside
+1
+true true
+[1, 2]
+[1, 2] false
+10 true
+RwLock { data: 6, poisoned: false, .. }
+40
+true
+=== exit 0
+thread '<unnamed>' panicked at Locks.rs:3:95:
+p
+
+thread '<unnamed>' panicked at Locks.rs:4:154:
+q

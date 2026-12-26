@@ -1,0 +1,33 @@
+Ok(42) Err(Neg(-4))
+parse error: invalid digit found in string / Parse(ParseIntError { kind: InvalidDigit }) / Some("invalid digit found in string")
+io: No such file or directory (os error 2)
+Io(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+ok 7
+err custom message
+err invalid digit found in string
+err negative: 500
+Some(4) None None
+Ok(3) Err(DivZero) Err(Overflow)
+Ok(4) Ok(3) 3
+Err("3 too small") true
+def 0 Some("alt") Some("z")
+None Some((2, 'c'))
+Some(5) None
+9
+Some(9)
+3
+Some(13) true
+Some(3)
+Ok(Some(5))
+None
+Err("e1")
+[1, 2] 1
+text "text"
+more
+Some(true)
+number too large to fit in target type
+true
+=== exit 1
+thread 'main' panicked at Errors.rs:58:72:
+nothing here
+Error: ParseIntError { kind: InvalidDigit }

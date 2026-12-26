@@ -1,0 +1,21 @@
+pool gone
+[(0, 1), (1, 1), (2, 2), (3, 6), (4, 24), (5, 120)] 6
+[0, 1, 2, 3, 4, 100, 101, 102, 103, 104]
+1
+36 8
+[(0, 0), (1, 10)]
+cfg Err("no") cfg
+before
+init table
+Some("two") None
+(true, Some("spin"))
+[0, 1, 2]
+Err(Empty) Err(Timeout)
+Ok(1) Err(RecvError) Err(Disconnected)
+true
+err Some("worker failed: 2")
+Ok(5) Err(6) 6
+unparked
+=== exit 0
+thread '<unnamed>' panicked at Workers.rs:9:1800:
+worker failed: 2

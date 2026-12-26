@@ -1,0 +1,133 @@
+[hook] index out of bounds: the len is 3 but the index is 7
+index: String index out of bounds: the len is 3 but the index is 7
+[hook] range end index 9 out of range for slice of length 3
+range1: String range end index 9 out of range for slice of length 3
+[hook] slice index starts at 3 but ends at 1
+range2: String slice index starts at 3 but ends at 1
+[hook] range start index 5 out of range for slice of length 3
+range3: String range start index 5 out of range for slice of length 3
+[hook] range end index 3 out of range for slice of length 3
+range4: String range end index 3 out of range for slice of length 3
+[hook] end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+str1: String end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+[hook] end byte index 50 is out of bounds for string of length 13
+str2: String end byte index 50 is out of bounds for string of length 13
+[hook] byte range starts at 9 but ends at 3
+str3: String byte range starts at 9 but ends at 3
+[hook] start byte index 20 is out of bounds for string of length 13
+str4: String start byte index 20 is out of bounds for string of length 13
+[hook] attempt to divide by zero
+div: &str attempt to divide by zero
+[hook] attempt to calculate the remainder with a divisor of zero
+rem: &str attempt to calculate the remainder with a divisor of zero
+[hook] attempt to add with overflow
+add: &str attempt to add with overflow
+[hook] attempt to subtract with overflow
+sub: &str attempt to subtract with overflow
+[hook] attempt to multiply with overflow
+mul: &str attempt to multiply with overflow
+[hook] attempt to negate with overflow
+neg: &str attempt to negate with overflow
+[hook] attempt to shift left with overflow
+shl: &str attempt to shift left with overflow
+[hook] attempt to divide with overflow
+minover: &str attempt to divide with overflow
+[hook] attempt to negate with overflow
+abs: &str attempt to negate with overflow
+[hook] attempt to exponentiate with overflow
+pow: &str attempt to exponentiate with overflow
+[hook] called `Option::unwrap()` on a `None` value
+unwrap: &str called `Option::unwrap()` on a `None` value
+[hook] need it
+expect: String need it
+[hook] called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+unwraperr: String called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+[hook] number: ParseIntError { kind: Empty }
+expecterr: String number: ParseIntError { kind: Empty }
+[hook] called `Result::unwrap_err()` on an `Ok` value: 3
+unwrap_err: String called `Result::unwrap_err()` on an `Ok` value: 3
+[hook] assertion failed: id(1) == 2
+assert: &str assertion failed: id(1) == 2
+[hook] one is 1
+assert2: &str one is 1
+[hook] assertion `left == right` failed
+  left: 1
+ right: 2
+asserteq: String assertion `left == right` failed
+  left: 1
+ right: 2
+[hook] assertion `left == right` failed: texts differ
+  left: "a"
+ right: "b"
+asserteq2: String assertion `left == right` failed: texts differ
+  left: "a"
+ right: "b"
+[hook] assertion `left != right` failed
+  left: 3
+ right: 3
+assertne: String assertion `left != right` failed
+  left: 3
+ right: 3
+[hook] dbg
+debug: &str dbg
+[hook] explicit panic
+panic: &str explicit panic
+[hook] not yet implemented
+todo: &str not yet implemented
+[hook] not implemented: later
+unimpl: &str not implemented: later
+[hook] internal error: entered unreachable code
+unreach: &str internal error: entered unreachable code
+[hook] internal error: entered unreachable code: state 5
+unreach2: &str internal error: entered unreachable code: state 5
+[hook] RefCell already mutably borrowed
+borrow: String RefCell already mutably borrowed
+[hook] RefCell already borrowed
+borrowmut: String RefCell already borrowed
+[hook] no entry found for key
+map: String no entry found for key
+[hook] no entry found for key
+bmap: String no entry found for key
+[hook] out of bounds access
+deque: String out of bounds access
+[hook] removal index (is 5) should be < len (is 3)
+remove: String removal index (is 5) should be < len (is 3)
+[hook] insertion index (is 5) should be <= len (is 3)
+insert: String insertion index (is 5) should be <= len (is 3)
+[hook] swap_remove index (is 0) should be < len (is 0)
+swap_remove: String swap_remove index (is 0) should be < len (is 0)
+[hook] mid > len
+split_at: &str mid > len
+[hook] range end index 7 out of range for slice of length 3
+drain: String range end index 7 out of range for slice of length 3
+[hook] index out of bounds: the len is 3 but the index is 3
+swap: String index out of bounds: the len is 3 but the index is 3
+[hook] copy_from_slice: source slice length (3) does not match destination slice length (2)
+copy: String copy_from_slice: source slice length (3) does not match destination slice length (2)
+[hook] chunk size must be non-zero
+chunks: &str chunk size must be non-zero
+[hook] assertion failed: step != 0
+step: &str assertion failed: step != 0
+[hook] assertion failed: self.is_char_boundary(new_len)
+truncate: &str assertion failed: self.is_char_boundary(new_len)
+[hook] start byte index 50 is out of bounds for string of length 13
+sremove: String start byte index 50 is out of bounds for string of length 13
+[hook] assertion failed: self.is_char_boundary(idx)
+sinsert: &str assertion failed: self.is_char_boundary(idx)
+[hook] assertion failed: mid <= self.len()
+rotate: &str assertion failed: mid <= self.len()
+[hook] min > max. min = 5, max = 2
+clamp: String min > max. min = 5, max = 2
+[hook] `at` split index (is 4) should be <= len (is 3)
+split_off: String `at` split index (is 4) should be <= len (is 3)
+[hook] from_digit: radix is too high (maximum 36)
+digit: &str from_digit: radix is too high (maximum 36)
+[hook] from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 40
+radix: String from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 40
+[hook] inside
+  drop b (panicking)
+  drop a (panicking)
+nested: &str inside
+  drop x
+Ok(5)
+end

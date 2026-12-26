@@ -1,0 +1,16 @@
+1: (1 + (2 * 3)) = 7
+2: ((1 + 2) * 3) -> x = 9
+3: ((x ^ (2 ^ 0.5)) - (-x)) -> y = 31.3616
+4: (-(2 ^ 2)) = -4
+5: (max(1, x, y) / sum(1, 2, 3)) = 5.22693
+6: (sin((pi / 6)) + (sqrt(16) % 3)) = 1.5
+7: (1 / (x - 9)) math error: division by zero
+8: (foo + 1) range error: unknown variable foo
+9: bar(1) range error: unknown function bar
+10: error: unexpected '*' at 4
+11: error: expected ')' at 6
+12: error: unexpected '$' at 2
+13: sum() = 0
+14: (1500 + 0.25) = 1500.25
+15: max() range error: vector::_M_range_check: __n (which is 0) >= this->size() (which is 0)
+e=2.71828 pi=3.14159 x=9 y=31.3616 

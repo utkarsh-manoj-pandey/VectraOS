@@ -1,0 +1,14 @@
+3 4 x 5
+add apple 5
+add pear -2
+
+add apple 7
+add fig x1
+del plum
+list
+foo
+add kiwi 1
+del pear
+quit
+left over
+last

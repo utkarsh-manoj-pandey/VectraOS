@@ -1,0 +1,40 @@
+NEW false
+1275 true TERMINATED false
+0 1 4 9 16 25 36 49 64 81 
+stopped
+TIMED_WAITING
+interrupted: sleep interrupted false
+loop ended true true false
+ping pong ping pong ping pong ping pong ping pong 
+100
+5000counter
+current thread is not owner
+java.lang.IllegalThreadStateException
+job0,job1,job2,job3,job4,job5
+timeout false true true true
+cancelled
+java.io.IOException: disk | IOException
+true true true
+rejected
+0 true
+later
+true
+all here
+all here
+3
+2 2 false
+total 120.0
+CompletionException: java.lang.IllegalArgumentException: boom
+[55, 89, 144, 233, 377]
+true true false false 0 [a, b]
+Queue full
+abnullnull
+2 true true
+false false
+not mine
+[other]
+[main]
+worker died of in the thread
+ticked
+main ends
+last one

@@ -1,0 +1,57 @@
+Circle[r=1.5] 7.069
+Rect[w=2.0, h=3.5] 7.000
+Tri[b=4.0, h=5.0] 10.000
+Rect[w=2.0, h=2.0] 4.000
+negative width: -1.0
+Pair[first=a, second=1] Pair[first=a, second=2.5] true true 1.4142135623730951 Point[x=0, y=0] 5.0
+MERCURY 3.70 0
+EARTH 9.80 1
+Op+ ADD 7 + Op
+Op* MUL 12 * Op
+HIGH LOW -2 [LOW, MID, HIGH]
+No enum constant Modern.Level.NONE
+null!
+int 5
+big 500
+long 7
+empty string
+string 4
+ints 3
+list of 2
+level 1
+nested 1xy
+pair 1
+Double
+Character
+StringBuilder
+list of 1
+Optional
+29 30 31 one two two three many 
+Hello, Bo! Hello, Anon!
+14 = (2 + 3 * 4)
+9zoo 0169 2:a-1 0:none
+6
+4 1
+Hello,
+  "World" joined
+tab	here
+end
+2
+0 1 2 10 11 12 
+PATTERN
+not int
+k5
+r0 r1 r2 
+deep
+7
+106
+8
+44
+c
+d
+100
+4464
+3s12c1.0nulltrue
+k2
+[1, 1, 2, 3, 5, 8, 13, 21, 34, 55]
+1099511627776 0 2 -5 15 -2 -3 3

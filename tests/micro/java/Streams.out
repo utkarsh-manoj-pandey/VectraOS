@@ -1,0 +1,45 @@
+[Ann, Cid, Dora, Finn]
+24600.75 36.5 52
+{Sales=[Employee[name=Dora, dept=Sales, salary=3900.25, age=39], Employee[name=Finn, dept=Sales, salary=4100.0, age=24]], HR=[Employee[name=Bob, dept=HR, salary=3100.0, age=45], Employee[name=Eve, dept=HR, salary=3500.0, age=52]], IT=[Employee[name=Ann, dept=IT, salary=5200.5, age=31], Employee[name=Cid, dept=IT, salary=4800.0, age=28]]}
+{Sales=2, HR=2, IT=2}
+{HR=3300.0, IT=5000.25, Sales=4000.125}
+{HR=<Bob/Eve>, IT=<Ann/Cid>, Sales=<Dora/Finn>}
+{false=[Ann, Cid, Finn], true=[Bob, Dora, Eve]}
+{Ann=31, Finn=24, Bob=45, Eve=52, Dora=39, Cid=28}
+{IT=10000.5, HR=6600.0, Sales=8000.25}
+[Ann, Cid]
+Employee[name=Eve, dept=HR, salary=3500.0, age=52] Finn
+[1, 2, 3, 4, 5] 30 [1, 2, 3]
+1,2,4,8,16,32,64,128,256,512 [1, 3, 9, 27]
+[a, b, c] 10 4
+[2, 3, 4]
+{the=2, cat=1, sat=1, on=1, mat=1}
+HELLOWORLD
+{a=3, b=1, n=2}
+2 3 5 7 11 13 17 19
+IntSummaryStatistics{count=6, sum=219, min=24, average=36.500000, max=52} 36.5
+DoubleSummaryStatistics{count=6, sum=24600.750000, min=3100.000000, average=4100.125000, max=5200.500000}
+[1, 2, 3] [4, 5, 6] [3, 4]
+true false 3 Optional[5] Optional.empty
+<one><two><three>three
+[3.0, 5.0, 7.0] 2.0 2432902008176640000
+[a, bb, ccc] 18
+15/5
+2 [x, y] [0, 1, 2, 3]
+[3, 2, 1] 3
+[2, 20, 4, 40] [1, 2]
+true Optional[hey] Optional.empty alt hey!
+got hey
+OptionalInt[4] OptionalDouble.empty true
+No value present
+java.lang.IllegalStateException: custom
+Duplicate key a (attempted merging values 1 and 1)
+11 12 9
+false true true true true
+-12
+ABC
+9
+7 false **** 4
+[10, 7, 4, 1] zzz
+[3, 4, 5][5, 12, 13][6, 8, 10][8, 15, 17][9, 12, 15][12, 16, 20][15, 20, 25]
+[Sales, HR, IT] [Cid, Finn] Ann

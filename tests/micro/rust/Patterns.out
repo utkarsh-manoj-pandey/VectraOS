@@ -1,0 +1,26 @@
+[("square", 4.0), ("shape", 3.0)]
+1
+square
+6 2 3
+["A:start", "B:5", "A:end!", "B:4"] 1
+Req { url: "http://x", headers: [("a", "1"), ("b", "2")], body: Some("data"), retries: 3 }
+a=1;b=2;
+9 http://x Some("data")
+2.5
+<1><2>
+<a><b>
+second 2 first 7
+owned a_b
+borrowed ab
+[0, 2, 8, 34, 144, 610] 55
+[3, 2, 1] [2, 4, 6]
+.....
+.....
+.###.
+.....
+.....
+3
+"x" [1, 2] Some('c')
+1 3 6 42
+{3: ["one", "two"], 4: ["four"], 5: ["three"]}
+i32 5 str str other 

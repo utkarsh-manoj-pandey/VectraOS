@@ -1,0 +1,32 @@
+<1<2<33>2> fine
+1><1<2<33>2> io /etc/x 2
+1><1<2<33>(seen 7)2> parse bad token in line 7 3
+1><1<2<33>(logic)2> wrapped
+ range
+1><1<2<33>2> int 42
+1><1<2<33>2> string text
+1><1<2<33>2> chars literal
+1><1<2<33>2> something
+1><1<2<33>2> app other 8
+1>holder ok
+caught in constructor: negative member
+again: negative member
+work
+cleanup
+101
+later: division by zero
+2 No such file or directory 1
+open: No such file or directory 1
+4
+negative: -1.000000
+10 0
+negative: -9.000000
+vector::_M_range_check: __n (which is 5) >= this->size() (which is 3)
+stoi
+stoi
+string::string: __pos (which is 5) > this->size() (which is 3)
+7IoError 7IoError 10
+0
+=== exit 134
+terminate called after throwing an instance of 'ParseError'
+  what():  the end in line 99

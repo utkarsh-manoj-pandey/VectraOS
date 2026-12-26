@@ -1,0 +1,35 @@
+export HOME=/tmp/h; mkdir -p /tmp/h; cd /tmp/h
+
+mkdir -p g; cd g; go mod init example.org/hallo
+cat > main.go <<'E'
+package main
+
+import ("encoding/json"; "errors"; "fmt"; "io"; "net/http"; "net/http/httptest"; "os"; "sort"; "strings"; "sync")
+
+type Shape interface{ Area() float64 }
+type Square struct{ A float64 `json:"a"` }
+
+func (s Square) Area() float64 { return s.A * s.A }
+
+func Map[T, U any](v []T, f func(T) U) []U { r := make([]U, 0, len(v)); for _, x := range v { r = append(r, f(x)) }; return r }
+
+func Sum(n int) int { ch := make(chan int); var wg sync.WaitGroup; for i := range n { wg.Go(func() { ch <- i }) }; go func() { wg.Wait(); close(ch) }(); s := 0; for x := range ch { s += x }; return s }
+
+func main() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(Square{3}) }))
+	defer srv.Close()
+	r, err := http.Get(srv.URL); if err != nil { panic(err) }
+	b, _ := io.ReadAll(r.Body)
+	_, err = os.Open("/nope")
+	w := strings.Fields("the quick brown fox"); sort.Strings(w)
+	fmt.Println(Sum(1000), strings.TrimSpace(string(b)), Square{4}.Area(), errors.Is(err, os.ErrNotExist), Map([]int{1, 2}, func(x int) string { return fmt.Sprint(x * 2) }), w)
+}
+E
+printf 'package main\n\nimport "testing"\n\nfunc TestSum(t *testing.T) { if Sum(10) != 45 { t.Fatal("wrong") } }\nfunc BenchmarkSum(b *testing.B) { for b.Loop() { Sum(10) } }\n' > main_test.go
+
+end=$(( $(cut -d. -f1 /proc/uptime) + 430 )); n=0
+while [ $(cut -d. -f1 /proc/uptime) -lt $end ]; do
+    n=$((n + 1)); export GOCACHE=/tmp/h/cache$n
+    for c in "run ." "vet ." "test ."; do go $c > /tmp/out 2>&1 || { echo "FAILED go $c, round $n"; wc -c /tmp/out; head -c 9000 /tmp/out; break 2; }; done
+done
+echo "rounds: $n"; dmesg | grep -v pci | tail -3; grep -E "MemFree|Dirty|Zswapped" /proc/meminfo

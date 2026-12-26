@@ -1,0 +1,26 @@
+[    0     1     2]
+[    3     4     5]
+[    0     3]
+[    1     4]
+[    2     5]
+Err("2x3 * 2x3")
+[    5    14]
+[   14    50]
+[1346269, 832040, 832040, 514229]
+[    0   0.5]
+[    1   1.5]
+
+2
+[3, 5, 7]
+[('a', 'b'), ('b', 'c')]
+Start(2) Tick { n: 2 } Tick { n: 1 } Tick { n: 0 } Stop
+Tick { n: 0 }
+<<Rex says woof>>; Rex says woof
+Bo says woof; Bo says woof
+Some(9) Some(1.5) None
+[0..4, 4..8, 8..10]
+<5>
+3
+compute 4
+compute 5
+16 16 25

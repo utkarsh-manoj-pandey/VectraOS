@@ -1,0 +1,21 @@
+Add(Num(1.5), Mul(Var("x"), Neg(Num(2.0)))) = Ok(-4.5)
+Err("unknown variable: y")
+negative zero small even odd 
+36 4 (6, 6)
+Hearts 0 1 true
+x = 3
+3 2 1 None
+5
+1 2.5 three 4 6
+1 [2, 3, 4] 5
+small 1
+2
+(0,0) (0,1) (0,2) (1,0) (1,1) (1,2) 
+long
+[2, 3, 4] 29
+[[0, 0, 0], [0, 0, 7]] 2
+-3 -2 3 -4
+neg
+43 88 83 12
+None 4
+10,7,4,1

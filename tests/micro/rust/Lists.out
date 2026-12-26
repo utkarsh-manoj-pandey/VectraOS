@@ -1,0 +1,19 @@
+[40 -> 30 -> 20 -> 10] 4 Some(40)
+[10 -> 20 -> 30 -> 41]
+[2 -> 3 -> 4 -> 99] Some(1)
+List { head: Some(Node { elem: 2, next: Some(Node { elem: 3, next: Some(Node { elem: 4, next: Some(Node { elem: 99, next: None }) }) }) }), len: 4 }
+[3, 4, 5, 100]
+[a -> b -> c] 3
+replaced two
+Some("TWO") None 5 3
+1=one,2=TWO,5=five,8=eight,9=nine
+1:one 2:TWO 5:five 8:eight 9:nine None
+["car", "care", "cart"] [] ["ca", "car", "care", "cart", "dog"]
+Trie { kids: {'o': Trie { kids: {'g': Trie { kids: {}, end: true }}, end: false }}, end: false }
+Cy < Bob < Ann | Ann | 2
+2 1 Cy
+Bob
+Emp { name: "Cy", boss: RefCell { value: (Weak) }, team: RefCell { value: [] }, seen: Cell { value: 1 } }
+10 6 2
+Some(1) None Some(3) [1, 3]
+dropped 3 nodes

@@ -1,0 +1,18 @@
+0:3.14159 1:6 2:6 131
+std::get: wrong index for variant
+1 two 3.5 four c 1 
+81 79792266297612001 6 3.5 0 
+2 1 
+0 0 
+9 16 25 36 4 9 integer float string other 
+12 -1 14 
+3 1 41 
+4 16 36 64 delta charlie bravo Alpha charlie
+1 2.5 x 
+2 11 3 1 
+5 1 1 
+any 
+bad any_cast 
+3628800 5 7 
+2 4 6 8 10 9 7 5 3 1 55 10 1 1 2 
+8,10,9,7,5,3,1,2,4,6,

@@ -1,0 +1,20 @@
+sum 100
+[ hello there  ]
+2.5 word false true
+3 [a, b, c]
+1 [q]
+mismatch null
+notint false
+no more
+[one, two, three] 14 true a.txt
+ONE,TWO,THREE,X,Y
+1: first
+2: second
+5five3.5
+/no/such/file (No such file or directory)
+/no/such
+a.txt 12 false
+b.txt 11 false
+true false
+=== exit 3
+to stderr
