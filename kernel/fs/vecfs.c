@@ -1436,6 +1436,9 @@ static int v_unlink(struct inode *d, const char *name, int len, struct inode *t)
 static int v_rename(struct inode *od, const char *on, int ol, struct inode *nd, const char *nn, int nl, struct inode *i,
     struct inode *victim) {
     struct vfs *fs = FS(od);
+    // "Write a new file, then give it the old name" must never leave an empty file behind when the power goes: the
+    // contents are written now, and the next commit flushes them before the journal.
+    if (victim && S_ISREG(i->mode)) v_writeback(i);
     op_begin(fs);
     int r = fs->error ? -EROFS : 0;
     if (!r && victim) {  // retarget the existing entry: atomic replacement

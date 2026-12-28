@@ -1,0 +1,17 @@
+#!/bin/bash
+# A compiler for static programs with musl, in the way configure scripts expect one. Used by tools/build_film.sh, which sets
+# VECTRA_ROOT.
+R=$VECTRA_ROOT/.toolchain/root/usr/lib/musl
+G=$(gcc -print-file-name=include)
+link=1
+for a in "$@"; do
+    case "$a" in
+        -c | -S | -E | -M | -MM) link=0 ;;
+        --version | -v | -dumpversion | -dumpmachine) exec gcc "$@" ;;
+    esac
+done
+F=(-static -fno-pie -fno-stack-protector -fcf-protection=none -nostdinc -isystem "$R/include" -isystem "$G")
+A=()  # musl has all of these in one library
+for a in "$@"; do case "$a" in -lm | -lpthread | -ldl | -lrt | -pthread) ;; *) A+=("$a") ;; esac; done
+[ $link = 0 ] && exec gcc "${F[@]}" "${A[@]}"
+exec gcc "${F[@]}" -nostdlib -no-pie "$R/lib/crt1.o" "$R/lib/crti.o" "${A[@]}" -Wl,--start-group "$R/lib/libc.a" -lgcc -lgcc_eh -Wl,--end-group "$R/lib/crtn.o"

@@ -33,7 +33,7 @@ int ear_next(struct ear *e);                // the next sample, 0 when there is 
 void ear_catch_up(struct ear *e);           // the clocks of sound and computer drift apart: forgets what has piled up
 
 // ---- songs: mp3, flac, wav ----
-#define SONG_EXTS "mp3 flac wav"
+#define SONG_EXTS "mp3 flac wav m4a aac ogg oga opus wma"
 struct track;
 struct track *track_open(const char *path);               // NULL when it is not music
 int track_read(struct track *t, float *out, int frames);  // stereo at 48 kHz; fewer than asked for only at the end
@@ -64,14 +64,15 @@ struct stretch {
 int stretch_run(struct stretch *s, const float *in, int frames, double speed, float *out, int max);
 void stretch_reset(struct stretch *s);
 
-// ---- films: AVI with Motion JPEG, MPEG-1 or plain pictures, and MPEG-1 files ----
-#define FILM_EXTS "avi mpg mpeg m1v"
+// ---- films: AVI with Motion JPEG, MPEG-1 or plain pictures, MPEG-1 files, and with filmio.c everything else ----
+#define FILM_EXTS "mp4 m4v mov mkv webm avi mpg mpeg m1v m2v wmv asf flv ts mts m2ts 3gp ogv"
 
 struct movie {
     int w, h;
     double fps, secs;
-    bool sound;
-    char what[96];
+    bool sound, far_;    // far_: another program unpacks it
+    int most_w, most_h;  // then its pictures are made no larger than this; 0: as they are
+    char what[200];
     struct movie_in *in;
 };
 
@@ -101,3 +102,10 @@ int avi_picture(struct avi *a, const void *jpeg, size_t n);  // n = 0: the pictu
 int avi_sound(struct avi *a, const i16 *mono, int frames);
 u64 avi_size(const struct avi *a);
 int avi_close(struct avi *a);  // 0 or -1
+
+// ---- writing sound (sndout.c): .wav or .flac, by the name of the file; 48 kHz, 16 bit ----
+struct sndout;
+struct sndout *sndout_open(const char *path, int channels);      // NULL with errno
+int sndout_write(struct sndout *s, const i16 *pcm, int frames);  // interleaved; 0 or -1
+int sndout_keep(struct sndout *s);                               // what was written so far is a complete file
+int sndout_close(struct sndout *s);                              // 0 or -1

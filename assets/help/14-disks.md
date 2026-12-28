@@ -21,3 +21,7 @@ Open an `iso` or `img` file in [Disks](run:disks) to look inside, or to **write 
 ## Check a drive
 
 If a stick was pulled out too early, choose “Check for damage” in the menu of the partition. It can repair what it finds.
+
+## When the disk is full
+
+[Vectra Cleaner](run:cleaner) shows what takes the space: caches, the trash, large files and files that exist twice.

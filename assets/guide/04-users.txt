@@ -1,0 +1,45 @@
+# Users and rights
+@whoami
+Prints your user name.
+$ whoami
+~ id
+@id
+Tells who you are: the number and all groups.
+-u only the number of the user
+-g only the number of the group
+-G all groups
+-n names instead of numbers, together with -u -g -G
+$ id
+$ id -un :: the same as whoami
+~ whoami groups
+@groups
+Shows the groups of a user. Members of "wheel" may use sudo.
+$ groups
+~ id chgrp
+@passwd
+Changes your password. It asks for the old one and twice for the new one.
+$! passwd
+~ su passwords
+@sudo users
+= Run one command as the administrator
+: sudo [-u USER] [-i | -s | COMMAND...]
+Asks for YOUR password and remembers for five minutes that you know it. On a live system there is no password.
+-u as this user instead of the administrator
+-i a whole shell of the administrator, "exit" leaves it
+-s the same, but you stay in this folder
+$! sudo ls /root
+$! sudo -i
+~ su vsys
+@su users
+= Become another user
+: su [-] [USER] [-c COMMAND]
+Asks for the password of the OTHER user. Without a name it is the administrator, root.
+* - like a fresh login, in the home folder of that user
+-c only this command
+$! su - asha
+~ sudo
+@login-shell users
+= Started by the system for a login in text mode
+: login-shell
+You do not start it yourself. It asks for name and password on a screen without the desktop.
+~ su

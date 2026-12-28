@@ -1,0 +1,340 @@
+# Files and folders
+@ls
+Shows what is in a folder. Without a name it shows the folder you are in. Hidden files, whose names begin with a dot, are left out.
+-l one file per line with rights, owner, size and time
+-a hidden files too, also the entries . and ..
+-A hidden files too, but without . and ..
+-h sizes that are easy to read: 4.2M instead of 4404019 (together with -l)
+-1 only the names, one per line
+-R all folders inside as well
+-d the folder itself instead of what is in it
+-t the newest first
+-S the largest first
+-r the order turned round
+-F a sign after the name: / folder, * program, @ link
+-i the number of the file in the file system
+-n numbers instead of the names of owner and group
+--color with colours (the shell switches this on for you)
+$ ls -lh Documents :: sizes and times of your documents
+$ ls -lt | head -n 5 :: the last files you have changed
+$ ls -d */ :: only the folders
+~ tree stat find du
+@cp
+Copies files. With more than one source the target has to be a folder.
+-r with everything inside, needed for folders
+-R the same as -r
+-a an exact copy of a folder: rights, times and links stay
+-i asks before it replaces a file
+-n never replaces a file
+-u only files that are newer than the copy
+-f replaces files even when they are write-protected
+-v says what it does
+-p keeps rights, owner and time
+-P copies links as links
+-L copies the file a link points to
+-T treats the target as a name, not as a folder to copy into
+$ cp Documents/letter.txt Documents/letter-old.txt :: a copy next to it
+$ cp -a Documents Backup :: the whole folder with all details
+$ cp -u Pictures/*.png Backup/ :: only pictures that are new
+~ mv install
+@mv
+Moves files, or gives them another name: that is the same thing.
+-i asks before it replaces a file
+-n never replaces a file
+-f does not ask
+-v says what it does
+-T treats the target as a name, not as a folder to move into
+$ mv Documents/draft.txt Documents/final.txt :: another name
+$ mv Downloads/*.png Pictures/ :: all pictures into another folder
+~ cp rm
+@rm
+Removes files for good. They do not go to the trash. For the trash there is "files --trash FILE".
+-r folders with everything in them
+-R the same as -r
+-f does not ask and does not complain about missing files
+-i asks before each file
+-d also removes empty folders
+-v says what it does
+$ rm Downloads/old.zip :: one file
+$ rm -r Backup :: a folder and everything in it
+$ rm -i Downloads/*.txt < /dev/null :: asks before each one
+~ rmdir unlink files
+@mkdir
+Makes folders.
+-p makes the folders above it too, and does not complain when it is there already
+-v says what it does
+-m with these rights, for example -m 700
+$ mkdir -p Projects/garden/plans :: three folders at once
+$ mkdir -m 700 Private :: only you can look into it
+~ rmdir
+@rmdir
+Removes folders that are empty. That makes it safer than rm -r.
+-p also the folders above, as long as they are empty
+$ mkdir Empty && rmdir Empty :: make a folder, and remove it
+~ rm mkdir
+@touch
+Makes empty files, or sets the time of existing ones to now.
+-c does not make new files
+-a only the time of the last reading
+-m only the time of the last change
+-d with this time, for example "2 days ago" or 2026-12-24
+-r with the time of another file
+$ touch Documents/ideas.txt :: a new empty file
+$ touch -d "yesterday 18:00" Documents/ideas.txt :: as if it was changed yesterday evening
+~ stat date
+@ln
+Makes links: a second name for a file. Mostly you want -s.
+-s a symbolic link, a signpost that also works for folders
+-f replaces an existing link
+-n treats a link to a folder as a file, needed to replace it
+-v says what it does
+-r writes the path relative to the link
+-T treats the last name as the link itself, even if it is a folder
+$ ln -s ~/Documents/letter.txt Desktop/letter.txt :: a signpost on the desktop
+$ ln -sfn ~/Pictures Desktop/photos :: point an existing link somewhere else
+~ readlink link
+@link
+Makes a hard link, a second equal name for the same file. The file is gone when both names are removed.
+$ link Documents/letter.txt Documents/same.txt :: two names, one file
+~ ln unlink
+@unlink
+Removes exactly one name, without any options.
+$ touch once && unlink once
+~ rm link
+@find
+Searches a folder and everything below it. Tests are combined: all of them have to be true.
+* -name PATTERN the name fits, for example -name "*.txt"
+* -iname PATTERN the same, capitals or not
+* -path PATTERN the whole path fits (-ipath: capitals or not)
+* -regex EXPRESSION the whole path fits a regular expression (-iregex: capitals or not)
+* -type f|d|l only files, folders or links; also p, s, b, c
+* -size N larger or smaller: +10M more than 10 megabytes, -4k less than 4 kilobytes
+* -empty nothing in it
+* -mtime N changed N days ago: -1 today, +30 more than 30 days ago
+* -mmin N the same in minutes; -atime -amin for reading, -ctime -cmin for rights
+* -newer FILE changed later than this file
+* -user NAME belongs to somebody; also -group
+* -perm MODE has these rights, for example -perm 644 or -perm -111
+* -links N has so many hard links; -inum N has this number
+* -executable you can run it
+* -maxdepth N not deeper than N folders
+* -mindepth N not less deep than N folders
+* -xdev stays on one disk
+* -prune does not look into this folder
+* -not turns the next test round; ! is the same
+* -o one of two tests is enough; \( \) keep tests together
+* -print prints the path (that is what happens without anything else); -print0 with a zero after it
+* -printf FORMAT prints in your own format: %p path, %s size, %f name
+* -ls like ls -l
+* -exec COMMAND {} \; runs a command for each one; with + at the end for many at once
+* -execdir the same, from inside the folder of the file; -ok asks first
+* -delete removes it
+* -quit stops after the first one
+-L follows links to folders
+-H follows only links that are named in the command
+-P follows no links (as without it)
+$ find Documents -name "*.txt" :: all text files
+$ find . -type f -size +1M :: files larger than a megabyte
+$ find . -mtime -1 -type f :: what was changed since yesterday
+$ find . -name "*.tmp" -delete :: remove all temporary files
+$ find Pictures -type f -exec ls -l {} + :: details of every picture
+~ grep ls xargs
+@tree
+Draws folders as a tree.
+-a hidden files too
+-d only folders
+-L not deeper than so many levels
+$ tree -L 2 :: two levels are often enough
+~ ls find
+@du
+Adds up how much space files and folders use.
+-s only one sum for each name
+-h easy to read
+-a files too, not only folders
+-c a grand total at the end
+-x stays on one disk
+-b the real sizes in bytes instead of the space used on the disk
+-d not deeper than so many levels
+$ du -sh * :: how large is each thing here
+$ du -h -d 1 . | sort -h :: the largest folder last
+~ df ls cleaner
+@df
+Shows for each disk how full it is.
+-h easy to read
+-T the kind of file system too
+$ df -h / :: how much space is left
+~ du lsblk disks
+@stat
+Shows everything the system knows about a file: size, rights, owner, times.
+-L for a link: the file behind it
+-c your own format: %n name, %s size, %a rights, %U owner, %y last change
+$ stat Documents/letter.txt
+$ stat -c "%a %n" Documents/* :: only rights and names
+~ ls file
+@file
+Looks into a file and says what it is, whatever the name claims.
+-b only the kind, without the name
+$ file Pictures/* Downloads/*
+~ stat hexdump
+@chmod
+Changes who may read, write and run a file. u is the owner, g the group, o the others, a all; r read, w write, x run.
+-R everything inside as well
+$ chmod +x Documents/backup.sh :: a script that can be started
+$ chmod 600 Documents/letter.txt :: only you can read and write it
+$ chmod -R go-w Documents :: nobody else may change anything here
+~ chown umask ls
+@chown
+Gives a file to another user. Only the administrator may do that.
+-R everything inside as well
+-h a link itself, not the file behind it
+$! sudo chown -R asha:asha /home/asha :: the folder belongs to asha again
+~ chmod chgrp sudo
+@chgrp
+Changes the group of files.
+-R everything inside as well
+-h a link itself, not the file behind it
+$ chgrp "$(id -gn)" Documents/letter.txt
+~ chown groups
+@basename
+Cuts the folders off a path.
+-a several names at once
+-s cuts this ending off as well
+$ basename /home/asha/song.mp3 .mp3 :: prints song
+~ dirname realpath
+@dirname
+Cuts the name off a path and leaves the folder.
+$ dirname /home/asha/song.mp3 :: prints /home/asha
+~ basename
+@realpath
+Prints the whole path of a file, with all links resolved.
+$ realpath Documents/../Pictures
+~ readlink pwd
+@readlink
+Prints where a link points.
+-f follows every link to the end
+-n without a new line at the end
+$ readlink -f /bin/sh :: which program is behind it
+~ realpath ln
+@mktemp
+Makes a temporary file with a name nobody else has, and prints it. Scripts need that.
+-d a folder instead of a file
+-u only a name, nothing is made
+-t in the folder for temporary files
+-p in this folder
+$ f=$(mktemp) && echo hello > "$f" && rm "$f"
+~ rm
+@install
+Copies files and sets their rights in one step. Makefiles use it.
+-d makes folders
+-D makes the folders of the target too
+-m with these rights
+-t into this folder
+$ install -Dm 755 Documents/backup.sh bin/backup :: a script goes to ~/bin
+~ cp chmod
+@cmp
+Compares two files byte by byte and tells where they differ first.
+-s says nothing, only the exit status counts
+-l lists all differences
+$ cmp Documents/letter.txt Documents/letter.txt && echo the same
+~ diff sha256sum
+@diff
+Shows the differences between two texts or two folders.
+-u with some lines around, the form that patches have
+-q only whether they differ
+-r folders with everything inside
+-N missing files count as empty
+-b different numbers of spaces do not matter
+-w spaces do not matter at all
+-i capitals do not matter
+$ diff -u Documents/old.txt Documents/new.txt || true :: - went away, + is new
+$ diff -rq Documents Backup || true :: which files are different
+~ cmp comm
+@dd
+Copies data in blocks, also from and to whole disks. Be careful: of= is overwritten without a question. For starting sticks the Disks app is easier.
+* if=FILE reads from here
+* of=FILE writes to here
+* bs=N size of a block, for example 1M
+* count=N only so many blocks
+* skip=N leaves out so many blocks of the source
+* seek=N leaves out so many blocks of the target
+* conv=notrunc the rest of the target stays
+* conv=sync fills short blocks with zeros
+* conv=fsync ends only when everything is on the disk
+* conv=noerror goes on after errors
+$ dd if=/dev/zero of=empty.bin bs=1M count=2 :: a file of 2 megabytes
+$! sudo dd if=vectra.iso of=/dev/sdb bs=4M conv=fsync :: a starting stick (erases sdb)
+~ vdisk disks truncate
+@truncate
+Cuts a file off, or makes it longer with zeros.
+-s the new size; +1M makes it longer, -1M shorter
+-c does not make new files
+$ truncate -s 1M room.bin :: a file with exactly one megabyte
+~ fallocate dd
+@fallocate
+Reserves space for a file at once.
+-l the size
+$ fallocate -l 5M space.bin
+~ truncate
+@split
+Cuts a file into pieces with the names xaa, xab, …
+-b pieces of this size, for example 10M
+-l pieces with so many lines
+-a so many letters at the end of the names
+-d digits instead of letters
+$ split -b 1K Downloads/data.bin part- && cat part-* > whole.bin :: cut it and put it together again
+~ cat
+@sync
+Waits until everything is written to the disks. Do this before you pull a stick out, or use "Eject" in the Files app.
+$ sync
+~ umount
+@mkfifo
+Makes a named pipe: what one program writes into it, another one reads.
+-m with these rights
+$ mkfifo talk && (echo hello > talk &) && cat talk && rm talk
+~ mknod
+@mknod
+Makes a device file. TYPE is b, c or p. You will hardly ever need it.
+$ mknod pipe p && rm pipe
+~ mkfifo
+@mount
+Attaches a disk to a folder. Without anything it lists what is attached. The Files app does it with a click.
+-t the kind of file system: vecfs, vfat, iso9660
+-o options, for example ro (only reading)
+$ mount :: what is attached
+$! sudo mount -t vfat /dev/sdb1 /mnt :: a stick
+~ umount lsblk df files
+@umount
+Detaches a disk again. It has to be free: nobody may use a file on it.
+$! sudo umount /mnt
+~ mount sync
+@lsblk
+Lists all disks and what is on them.
+$! lsblk
+~ df vdisk disks
+@vdisk disks
+= Work with disks and their partitions
+: vdisk [-p] list [DISK] | table DISK gpt|mbr | add DISK START SIZE vecfs|vfat|none LABEL | delete DISK NUMBER | format DEVICE vecfs|vfat LABEL | write DISK IMAGE | check [-r] DEVICE
+The command line behind the Disks app. Everything but list changes the disk, so look twice at the name.
+* list the disks, or the partitions of one of them
+* table a new empty partition table, everything on the disk is lost
+* add a new partition; START and SIZE in megabytes
+* delete a partition with everything in it
+* format an empty file system
+* write a disk image, for example a starting stick
+* check looks for damage, with -r it repairs
+-p shows the progress as numbers, for other programs
+$! vdisk list
+$! sudo vdisk write /dev/sdb vectra.iso :: a stick that starts VectraOS
+~ disks lsblk dd
+@vecfs disks
+= The file system of VectraOS: make, check, look into
+: vecfs mkfs|check|info|ls|cat|extract [OPTIONS] DEVICE
+Works on disks and on images in files.
+* mkfs makes an empty file system: -L name, -s size of a new image, -d folder to fill it with, -r only for reading
+* check looks for damage, with -r it repairs, with -q it says nothing when all is well
+* info the numbers of a file system
+* ls lists its files without mounting it
+* cat prints one of its files
+* extract copies files out of it
+$! vecfs mkfs -L photos -s 100M photos.img && vecfs info photos.img
+~ vdisk mount

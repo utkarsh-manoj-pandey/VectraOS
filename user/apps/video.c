@@ -2,6 +2,7 @@
 // Video Player. Some threads unpack pictures in advance, one plays the sound, and the window shows whatever belongs to
 // the moment that is heard.
 #include "media.h"
+#include "filmio.h"
 #include "pix.h"
 
 // a ring in the order of the film; st: 1 being unpacked, 2 ready
@@ -57,12 +58,19 @@ static double position(void) {
 
 static double length(void) { return mv ? mv->secs > 0 ? mv->secs : 0 : 0; }
 
+// how many pictures wait: large ones take a lot of memory
+static int most(void) {
+    return !mv || !mv->far_
+        ? NQ
+        : CLAMP((int)(32e6 / ((mv->most_w ? mv->most_w : mv->w) * (mv->most_h ? mv->most_h : mv->h) * 4.0)), 3, NQ);
+}
+
 static void *unpack(void *a) {
     (void)a;
     for (;;) {
         pthread_mutex_lock(&rd);
         pthread_mutex_lock(&mu);
-        while (!quitting && (qn == NQ || all_read)) {
+        while (!quitting && (qn >= most() || all_read)) {
             pthread_mutex_unlock(&rd);
             pthread_cond_wait(&room, &mu);
             pthread_mutex_unlock(&mu);
@@ -416,6 +424,10 @@ static void snapshot(void) {
     char *e = strrchr(n, '.');
     if (e) *e = 0;
     const char *p = free_name(d, sfmt("%s %d.png", n, (int)position()));
+    struct film *f = mv->far_ ? film_open(path, NULL, (char[200]){ 0 }, 200) : NULL;  // once more, in its full size
+    struct image *im = NULL;
+    if (f) film_seek(f, shown_at, false), film_next(f, 8192, 8192, &im, NULL, NULL), film_close(f);
+    if (im) image_free(now_im), now_im = im;
     say(pix_save(now_im, p, 95) ? sfmt("The picture could not be saved: %s", strerror(errno))
                                 : sfmt("Saved in Pictures as “%s”", base_name(p)),
         false);
@@ -433,6 +445,12 @@ static void toggle_play(void) {
         seek(0);
         set_playing(true);
     } else set_playing(!playing);
+}
+
+static void neighbour(int d) {  // the next film in the folder
+    if (nnear < 2 || nat < 0) return;
+    open_film(near_[(nat + d + nnear) % nnear]);
+    win_redraw(win);
 }
 
 static void controls(struct ui *u, struct rect r, float a) {
@@ -536,6 +554,10 @@ static void frame(struct ui *u, void *data) {
         follow_sound();
         choose();
     }
+    if (mv && mv->far_) {  // no larger than they are shown
+        float k = MIN(1, MIN(r.w * u->c->s / mv->w, r.h * u->c->s / mv->h));
+        mv->most_w = MAX(160, lroundf(mv->w * k)), mv->most_h = MAX(90, lroundf(mv->h * k));
+    }
     if (now_im) {
         float k = MIN(r.w / now_im->w, r.h / now_im->h);
         struct rect p = center(r, now_im->w * k, now_im->h * k);
@@ -619,7 +641,7 @@ static void frame(struct ui *u, void *data) {
     if (ui_key(u, M_CTRL, 'O')) pick = (struct picker){ .open = true, .exts = FILM_EXTS, .title = "Open a film" };
     if (filepick(u, &pick)) open_film(pick.path);
     if (!pick.open && !about && mv) {
-        if (ui_key(u, 0, ' ') || ui_key(u, 0, 'K') || ui_key(u, 0, KEY_PLAY)) toggle_play();
+        if (ui_key(u, 0, ' ') || ui_key(u, 0, 'K')) toggle_play();
         double d = ui_key(u, 0, KEY_RIGHT) ? 5
             : ui_key(u, 0, KEY_LEFT)       ? -5
             : ui_key(u, 0, KEY_PGUP)       ? 60
@@ -660,22 +682,34 @@ static void frame(struct ui *u, void *data) {
         }
         for (int i = 0; i < 10; i++)
             if (ui_key(u, 0, '0' + i)) seek(length() * i / 10);
-        int step = ui_key(u, 0, 'N') || ui_key(u, 0, KEY_NEXT) ? 1
-            : ui_key(u, 0, 'B') || ui_key(u, 0, KEY_PREV)      ? -1
-                                                               : 0;
-        if (step && nnear > 1 && nat >= 0) {
-            open_film(near_[(nat + step + nnear) % nnear]);
-            u->again = true;
-        }
+        if (ui_key(u, 0, 'N')) neighbour(1);
+        if (ui_key(u, 0, 'B')) neighbour(-1);
     }
+    media_state(!mv   ? 0
+            : playing ? 1
+                      : 2,
+        mv ? base_name(path) : "", mv ? "Video Player" : "",
+        mv && has_sound ? (int)((muted ? 0 : volume) * 100 + 0.5f) : -1, nnear > 1);
     if (mv && u->t - still < 2.6) ui_wake(u, 0.05);
     say_frame(u);
 }
 
+static void from_desk(int what, int value) {
+    if (what == MEDIA_PLAY) toggle_play();
+    else if (what == MEDIA_NEXT) neighbour(1);
+    else if (what == MEDIA_PREV) neighbour(-1);
+    else if (what == MEDIA_VOLUME) {
+        volume = clampf(value / 100.0f, 0, 1);
+        muted = false;
+    }
+}
+
 int app_video(int argc, char **argv) {
     prefs_load();
+    media_keys(from_desk);
     win = win_open("Video Player", "video", 900, 580, 0, frame, NULL);
-    if (!headless && vx_pledge("stdio rpath wpath unix audio")) fprintf(stderr, "video: runs without a sandbox\n");
+    if (!headless && vx_pledge("stdio rpath wpath unix audio proc exec"))
+        fprintf(stderr, "video: runs without a sandbox\n");
     if (argc > 1) open_film(argv[1]);
     int r = app_run();
     stop_all();

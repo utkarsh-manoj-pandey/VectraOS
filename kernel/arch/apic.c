@@ -33,19 +33,30 @@ static bool sum_ok(const void *p, size_t n) {
     return s == 0;
 }
 
-void *acpi_find_table(const char *sig) {
-    if (!boot.rsdp_phys) return NULL;
+// Table number i of those that the firmware lists; the DSDT comes first. false behind the last one.
+bool acpi_table(int i, void **table, u32 *len) {
+    *table = NULL;
+    if (!boot.rsdp_phys) return false;
     struct rsdp *r = phys_to_virt(boot.rsdp_phys);
     bool x = r->rev >= 2 && r->xsdt;
     struct sdt *root = phys_to_virt(x ? r->xsdt : r->rsdt);
     int n = (root->len - sizeof(*root)) / (x ? 8 : 4);
-    for (int i = 0; i < n; i++) {
-        u8 *e = (u8 *)(root + 1) + i * (x ? 8 : 4);
-        u64 pa = 0;
-        memcpy(&pa, e, x ? 8 : 4);
-        struct sdt *t = pa ? phys_to_virt(pa) : NULL;
-        if (t && !memcmp(t->sig, sig, 4) && sum_ok(t, t->len)) return t;
-    }
+    u64 pa = 0;
+    if (i > n) return false;
+    if (i) memcpy(&pa, (u8 *)(root + 1) + (i - 1) * (x ? 8 : 4), x ? 8 : 4);
+    else pa = acpi.dsdt_phys;
+    struct sdt *t = pa ? phys_to_virt(pa) : NULL;
+    if (!t || !sum_ok(t, t->len)) return true;  // damaged or not there
+    *table = t;
+    *len = t->len;
+    return true;
+}
+
+void *acpi_find_table(const char *sig) {
+    void *t;
+    u32 len;
+    for (int i = 1; acpi_table(i, &t, &len); i++)
+        if (t && !memcmp(t, sig, 4)) return t;
     return NULL;
 }
 
@@ -69,7 +80,6 @@ static void find_s5(const u8 *dsdt) {
 
 void acpi_init(void) {
     acpi.lapic_phys = 0xFEE00000;
-    acpi.have_8042 = true;
     u8 *m = acpi_find_table("APIC");
     if (m) {
         struct sdt *h = (void *)m;
@@ -97,15 +107,14 @@ void acpi_init(void) {
         acpi.pm1b_cnt = *(u32 *)(f + 68);
         acpi.pm_timer = *(u32 *)(f + 76);
         acpi.century_reg = f[108];
-        if (h->rev >= 3 && h->len > 110) acpi.have_8042 = (*(u16 *)(f + 109) & 2) || boot.uefi == false;
         if (h->len >= 129 && (*(u32 *)(f + 112) & (1 << 10))) {
             acpi.reset_space = f[116];
             acpi.reset_addr = *(u64 *)(f + 120);
             acpi.reset_value = f[128];
         }
-        u64 dsdt = h->len >= 148 ? *(u64 *)(f + 140) : 0;
-        if (!dsdt) dsdt = *(u32 *)(f + 40);
-        if (dsdt) find_s5(phys_to_virt(dsdt));
+        acpi.dsdt_phys = h->len >= 148 ? *(u64 *)(f + 140) : 0;
+        if (!acpi.dsdt_phys) acpi.dsdt_phys = *(u32 *)(f + 40);
+        if (acpi.dsdt_phys) find_s5(phys_to_virt(acpi.dsdt_phys));
     }
     u8 *hp = acpi_find_table("HPET");
     if (hp) acpi.hpet_phys = *(u64 *)(hp + 44);
@@ -193,6 +202,30 @@ static bool ioapic_route(u32 gsi, int vec, bool level, bool low) {
         return true;
     }
     return false;
+}
+
+void ioapic_mask(u32 gsi, bool off) {
+    for (int i = 0; i < acpi.nioapic; i++) {
+        u32 pin = gsi - acpi.ioapic[i].gsi_base;
+        if (gsi < acpi.ioapic[i].gsi_base || pin >= acpi.ioapic[i].count) continue;
+        u64 f = irq_save();
+        u32 v = ioapic_read(i, 0x10 + pin * 2);
+        ioapic_write(i, 0x10 + pin * 2, off ? v | 1 << 16 : v & ~(1 << 16));
+        irq_restore(f);
+    }
+}
+
+// An interrupt that the firmware describes by its number at the I/O APICs. It must not have a user yet.
+int irq_route_gsi(u32 gsi, bool level, bool low, irq_handler_t fn, void *arg, const char *name) {
+    for (int i = 0; i < acpi.nioapic; i++) {
+        u32 pin = gsi - acpi.ioapic[i].gsi_base;
+        if (gsi >= acpi.ioapic[i].gsi_base && pin < acpi.ioapic[i].count && (ioapic_read(i, 0x10 + pin * 2) & 0xFF))
+            return -EBUSY;
+    }
+    int v = irq_alloc_vector(fn, arg, name);
+    if (v < 0 || ioapic_route(gsi, v, level, low)) return v;
+    irq_free_vector(v);
+    return -ENODEV;
 }
 
 int irq_route_isa(int irq, irq_handler_t fn, void *arg, const char *name) {

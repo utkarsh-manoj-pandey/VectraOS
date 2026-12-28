@@ -53,6 +53,10 @@ char *run_capture(const char *const *argv, int *status) {
     return b;
 }
 
+const char *share(const char *name) {
+    return sfmt("%s/%s", getenv("AURA_SHARE") ? getenv("AURA_SHARE") : "/system/share", name);
+}
+
 // ---- background work ----------------------------------------------------------------------------
 static void *task_main(void *a) {
     struct task *t = a;
@@ -76,6 +80,11 @@ static void task_event(int fd, void *a) {
         if (t->done) t->done(t);
     }
     all_dirty();
+}
+
+void task_finish(struct task *t) {
+    while (t->state == 1) nanosleep(&(struct timespec){ .tv_nsec = 500000 }, NULL);
+    if (t->state) task_event(t->pipe[0], t);
 }
 
 void task_wake(struct task *t) {
@@ -532,4 +541,37 @@ bool is_live(void) {
         if (headless) l = getenv("AURA_LIVE") != NULL;
     }
     return l;
+}
+
+// ---- one program for all starts -----------------------------------------------------------------
+static void (*alone_fn)(char *words);
+
+static void alone_visit(int fd, void *d) {
+    (void)d;
+    int c = accept4(fd, NULL, NULL, SOCK_CLOEXEC);
+    if (c < 0) return;
+    struct timeval t = { 1, 0 };
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof(t));
+    char b[4096];
+    int n = 0, k;
+    while (n < (int)sizeof(b) - 1 && (k = read(c, b + n, sizeof(b) - 1 - n)) > 0) n += k;
+    b[n] = 0;
+    close(c);
+    alone_fn(b);
+}
+
+bool app_alone(const char *name, const char *words, void (*fn)(char *words)) {
+    if (headless) return true;
+    struct sockaddr_un a = { .sun_family = AF_UNIX };
+    snprintf(a.sun_path, sizeof(a.sun_path), "/tmp/.vectra-%s-%d", name, (int)getuid());
+    int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (!connect(s, (void *)&a, sizeof(a))) {
+        if (write(s, words, strlen(words)) < 0) {}
+        close(s);
+        return false;
+    }
+    unlink(a.sun_path);
+    alone_fn = fn;
+    if (!bind(s, (void *)&a, sizeof(a)) && !chmod(a.sun_path, 0600) && !listen(s, 8)) app_watch(s, alone_visit, NULL);
+    return true;
 }

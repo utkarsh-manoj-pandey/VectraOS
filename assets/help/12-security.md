@@ -14,7 +14,8 @@
 
 - [Encrypt the disk](disks.md) when you install. It protects a lost or stolen computer.
 - Choose a good password in [Users](run:settings%20users), and lock the screen with Super + L.
-- Only start programs that you trust. A program you download can read your files, just like on other systems.
+- Only start programs that you trust. A program you download can read your files, just like on other systems. [Vectra Antivirus](run:antivirus) looks at new files before you do.
+- Keep your passwords in [Vectra Passwords](run:passwords), a different one for every account, instead of in a text file.
 
 ## An honest word
 

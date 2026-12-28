@@ -27,14 +27,15 @@ const char *zone_offset(const struct tm *m) {
 
 // search field and list; the chosen entry or -1
 int zone_list(struct ui *u, struct rect r, struct scroll *sc, char *query, int qsize, const char *current) {
-    int hit = -1;
-    if (textbox(u, cut_top(&r, 34), query, qsize, "Search for a city or country", 0) == 1) sc->to = 0;
+    int hit = -1, first = -1, tb = textbox(u, cut_top(&r, 34), query, qsize, "Search for a city or country", E_FOCUS);
+    if (tb == 1) sc->to = 0;
     cut_top(&r, 6);
     struct rect c = scroll_begin(u, r, sc);
     int n = 0;
     time_t t = time(NULL);
     for (int i = 0; i < nzones; i++) {
         if (*query && !strcasestr(zones[i].city, query) && !strcasestr(zones[i].country, query)) continue;
+        if (first < 0) first = i;
         struct rect w = R(c.x, c.y + n++ * 36, c.w - 14, 34);
         if (w.y > r.y + r.h || w.y + 36 < r.y) continue;
         bool on = current && !strcmp(current, zones[i].city);
@@ -48,5 +49,6 @@ int zone_list(struct ui *u, struct rect r, struct scroll *sc, char *query, int q
     }
     scroll_end(u, r, sc, n * 36);
     if (!n) caption(u, R(r.x, r.y + 20, r.w, 20), "No city with this name. Choose one nearby.", A_CENTER);
+    if (tb == 2 && *query) hit = first;  // Enter takes the first one
     return hit;
 }

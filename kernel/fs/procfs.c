@@ -60,6 +60,7 @@ enum {
     P_PCI,
     P_USB,
     P_STACKS,
+    P_DROPCACHES,
     P_PIDDIR = 100,
     P_PSTAT,
     P_PSTATUS,
@@ -70,6 +71,7 @@ enum {
     P_PCWD,
     P_PROOT,
     P_PMAPS,
+    P_PSMAPS,
     P_PENVIRON,
     P_PFD,
     P_PTASK,
@@ -103,16 +105,17 @@ static const struct pent kernel_ents[] = { { "osrelease", P_OSRELEASE, S_IFREG |
     { "pid_max", P_PIDMAX, S_IFREG | 0444 }, { "hostname", P_HOSTNAME, S_IFREG | 0444 },
     { "randomize_va_space", P_RANDOMIZE, S_IFREG | 0444 } };
 static const struct pent vm_ents[] = { { "overcommit_memory", P_OVERCOMMIT, S_IFREG | 0444 },
-    { "max_map_count", P_MAXMAP, S_IFREG | 0444 } };
+    { "max_map_count", P_MAXMAP, S_IFREG | 0444 }, { "drop_caches", P_DROPCACHES, S_IFREG | 0644 } };
 static const struct pent net_ents[] = { { "dev", P_NETDEV, S_IFREG | 0444 }, { "route", P_NETROUTE, S_IFREG | 0444 } };
 static const struct pent pid_ents[] = { { "stat", P_PSTAT, S_IFREG | 0444 }, { "status", P_PSTATUS, S_IFREG | 0444 },
     { "statm", P_PSTATM, S_IFREG | 0444 }, { "cmdline", P_PCMDLINE, S_IFREG | 0444 },
     { "comm", P_PCOMM, S_IFREG | 0644 }, { "exe", P_PEXE, S_IFLNK | 0777 }, { "cwd", P_PCWD, S_IFLNK | 0777 },
-    { "root", P_PROOT, S_IFLNK | 0777 }, { "maps", P_PMAPS, S_IFREG | 0444 }, { "environ", P_PENVIRON, S_IFREG | 0400 },
-    { "fd", P_PFD, S_IFDIR | 0500 }, { "task", P_PTASK, S_IFDIR | 0555 }, { "mountinfo", P_PMOUNTINFO, S_IFREG | 0444 },
-    { "mounts", P_MOUNTS, S_IFREG | 0444 }, { "cgroup", P_PCGROUP, S_IFREG | 0444 },
-    { "oom_score_adj", P_POOM, S_IFREG | 0644 }, { "limits", P_PLIMITS, S_IFREG | 0444 },
-    { "io", P_PIO, S_IFREG | 0444 }, { "auxv", P_PAUXV, S_IFREG | 0400 }, { "stack", P_PSTACK, S_IFREG | 0400 } };
+    { "root", P_PROOT, S_IFLNK | 0777 }, { "maps", P_PMAPS, S_IFREG | 0444 }, { "smaps", P_PSMAPS, S_IFREG | 0444 },
+    { "environ", P_PENVIRON, S_IFREG | 0400 }, { "fd", P_PFD, S_IFDIR | 0500 }, { "task", P_PTASK, S_IFDIR | 0555 },
+    { "mountinfo", P_PMOUNTINFO, S_IFREG | 0444 }, { "mounts", P_MOUNTS, S_IFREG | 0444 },
+    { "cgroup", P_PCGROUP, S_IFREG | 0444 }, { "oom_score_adj", P_POOM, S_IFREG | 0644 },
+    { "limits", P_PLIMITS, S_IFREG | 0444 }, { "io", P_PIO, S_IFREG | 0444 }, { "auxv", P_PAUXV, S_IFREG | 0400 },
+    { "stack", P_PSTACK, S_IFREG | 0400 } };
 
 #define KEY(id, pid, x) (((u64)(id) << 48) | ((u64)(pid) << 16) | (x))
 #define K_ID(i)         ((int)((u64)(i)->priv >> 48))
@@ -334,6 +337,7 @@ static void generate(struct inode *i, struct seq *s) {
         break;
     }
     case P_PMAPS:
+    case P_PSMAPS:
         if (!p->mm || !may_inspect(p)) break;
         for (int k = 0; k < p->mm->nvma; k++) {
             struct vma *v = p->mm->vmas[k];
@@ -347,6 +351,12 @@ static void generate(struct inode *i, struct seq *s) {
                 v->prot & 2 ? 'w' : '-', v->prot & 4 ? 'x' : '-', v->flags & VM_SHARED ? 's' : 'p',
                 v->file ? v->off : 0, v->file && v->file->inode->sb ? (int)(v->file->inode->sb->dev & 0xff) : 0,
                 v->file ? v->file->inode->ino : 0, *path ? "                " : "", path);
+            if (K_ID(i) != P_PSMAPS) continue;
+            u64 n[3] = { 0 };
+            mm_tally(p->mm, v, n);
+            sprint(s,
+                "Size:           %8lu kB\nRss:            %8lu kB\nAnonymous:      %8lu kB\nSwap:           %8lu kB\n",
+                (v->end - v->start) / 1024, (n[0] + n[1]) * 4, n[0] * 4, n[2] * 4);
         }
         break;
     case P_PMOUNTINFO: gen_mounts(s, true); break;
@@ -551,9 +561,14 @@ static ssize_t p_read(struct file *f, void *buf, size_t n, s64 *pos) {
 }
 
 static ssize_t p_write(struct file *f, const void *b, size_t n, s64 *pos) {
-    (void)f;
     (void)b;
     (void)pos;
+    if (K_ID(f->inode) == P_DROPCACHES) {  // whatever is written: forgets the files in memory that are safe on the disk
+        if (!is_root()) return -EPERM;
+        writeback_all(NULL);
+        for (int i = 0; i < 2; i++)
+            pagecache_reclaim(1l << 40);  // the first round only takes the mark of recent use away
+    }
     return n;
 }
 

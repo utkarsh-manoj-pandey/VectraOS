@@ -1,0 +1,383 @@
+# Desktop apps
+@open apps
+= Open a file with the app that fits
+: open FILE...
+$! open Documents/letter.docx
+$! open . :: this folder in the file manager
+~ files
+@files apps
+= The file manager
+: files [FOLDER] | files --trash FILE... | files --copy-to FOLDER FILE...
+--trash moves files into the trash, from where they can come back
+--copy-to copies files with a progress window
+$! files ~/Pictures
+$! files --trash old.txt
+~ open rm
+@browser apps
+= Veil, the private web browser
+: browser [ADDRESS | FILE | WORDS]
+$! browser openstreetmap.org
+~ curl wget
+@terminal apps
+= A window with a command line
+: terminal [FOLDER]
+$! terminal Projects
+~ sh
+@editor apps
+= Forge, the editor for programmers
+: editor [FILE[:LINE] | FOLDER]
+: editor --outline FILE...
+--outline FILE prints the functions, classes and headings of a file, with their lines
+--new=LANGUAGE starts with a first program, for example --new=python
+$! editor Projects/game
+$ editor --outline Projects/game/main.c
+~ edit notepad
+@notepad apps
+= A quick editor for plain text
+: notepad [FILE...]
+$! notepad Documents/letter.txt
+~ edit notes
+@office apps
+= The start page of Vectra Office
+: office
+New documents, templates, and what was open last.
+$! office
+~ writer sheets slides
+@writer apps
+= Letters and documents (docx, odt, rtf, doc, epub, md, html)
+: writer [FILE]
+$! writer Documents/letter.docx
+~ office viewer
+@sheets apps
+= Spreadsheets and charts (xlsx, ods, csv, xls)
+: sheets [FILE]
+$! sheets Documents/budget.xlsx
+~ office
+@slides apps
+= Presentations (pptx, odp, ppt)
+: slides [FILE]
+$! slides Documents/talk.pptx
+~ office
+@viewer apps
+= Read, mark and edit PDF files
+: viewer [FILE...] [--page N]
+--page start at this page
+$! viewer Documents/manual.pdf
+$! viewer --page 12 Documents/manual.pdf
+~ converter
+@converter apps
+= Turn documents, tables, slides and PDF files into each other
+: converter [FILE...] | converter --to KIND FILE...
+--to without a window: pdf docx odt rtf epub html md txt xlsx ods csv tsv pptx odp png jpg
+--out this file, or a folder for several files
+--join all files become one
+--pages A-B only these pages of a PDF file
+--password WORD of a PDF file
+--exact pages of a PDF file keep their look
+--dpi N how sharp pictures become
+$! converter --to pdf Documents/*.docx
+$! converter --to docx --out Letters/ old.doc
+$! converter --to pdf --join Pictures/scan*.jpg
+~ viewer writer
+@notes apps
+= Quick notes that are always saved
+: notes
+$! notes
+~ notepad wellbeing
+@settings apps
+= Everything about how VectraOS looks and works
+: settings [PAGE]
+Pages: theme, wallpaper, panel, widgets, display, sound, network, users, security, input …
+$! settings wallpaper
+~ vsys
+@monitor apps
+= What the computer is doing: programs, memory, disks, network
+: monitor
+$! monitor
+~ top free
+@disks apps
+= Drives, partitions, encryption, starting sticks
+: disks [IMAGE | /dev/DRIVE]
+$! disks vectra.iso
+~ vdisk df
+@installer apps
+= Put VectraOS onto a disk
+: installer
+$! installer
+~ disks
+@calculator apps
+= Standard, scientific, programmer, graphs
+: calculator
+$! calculator
+~ calc
+@screenshot apps
+= Take a picture of the screen
+: screenshot [--screen | --window]
+--screen everything
+--window one window
+$! screenshot --window
+~ recorder
+@recorder apps
+= Film the screen
+: recorder
+$! recorder
+~ screenshot soundrec
+@soundrec apps
+= Record with the microphone, or what the computer plays
+: soundrec [--start]
+--start begins to record at once
+$! soundrec --start
+~ music
+@images apps
+= Look at pictures and change them quickly
+: images [FILE | FOLDER]
+$! images Pictures
+~ imgstudio paint
+@imgstudio apps
+= The large picture editor: effects, sizes, formats
+: imgstudio [FILE] | imgstudio --to KIND [OPTION...] FILE...
+--to without a window: png jpg webp gif tiff bmp ico tga ppm qoi
+--look NAME a finished look, such as Vivid or Sepia; imgstudio --help lists them
+--size N the longest side in pixels
+--scale N in percent
+--quality N 1 to 100, for JPEG and WebP
+--text WORDS on every picture
+--out FOLDER where the new files go
+--many FILE... opens the window for many pictures
+$! imgstudio Pictures/sun.png
+$! imgstudio --to webp --size 1600 --out Small/ Pictures/*.jpg
+~ images converter
+@paint apps
+= Draw with layers and brushes
+: paint [FILE]
+$! paint
+~ imgstudio
+@video apps
+= Play films
+: video [FILE]
+$! video Videos/holiday.avi
+~ vidstudio
+@vidstudio apps
+= Cut, join and improve films, in a window or as a command
+: vidstudio [FILE...]
+: vidstudio --to KIND [OPTION]... FILE...
+--to KIND  mp4 mkv mov avi gif, or only the sound: m4a wav flac
+--out FILE  where the new film goes
+--from TIME, --until TIME  only a part: 75, 1:15 or 0:01:15.5
+--size SIZE  1280x720, 720p or 50%
+--fps N  pictures in a second
+--quality N  1 to 100
+--speed N  0.25 to 4
+--turn DIRECTION  right, left or 180
+--mirror  left becomes right
+--look NAME  a look such as Vivid or Sepia
+--fade SECONDS  crossfades between the files
+--text TEXT  a line at the bottom
+--music FILE  under the sound of the film
+--mute  without the sound of the films
+--picture TIME  saves the picture that is seen then
+--info  what is in the files
+$! vidstudio --to mp4 --size 720p film.mkv
+$! vidstudio --to gif --until 3 film.mp4
+~ video imgstudio
+@music apps
+= Play music, with lists and an equaliser
+: music [FILE | FOLDER]...
+$! music Music
+~ soundrec ambience
+@camera apps
+= Take pictures and films with a webcam
+: camera
+$! camera
+~ images
+@clock apps
+= Alarms, timers, stopwatch, world clock, a night clock
+: clock [world | alarms | timer | stopwatch | night] | clock --timer TIME [LABEL] | clock --alarm TIME [DAYS] [LABEL] | clock --list | clock --remove NUMBER|timers
+--timer rings after this time: 90 (seconds), 5m, 1h30m or 1:30
+--alarm rings at a time of the day: 7:30 or 7pm. DAYS is daily, mon-fri, weekend or a list such as sat,sun; without it the alarm rings once
+--list prints the alarms and timers with their numbers
+--remove takes one away, or all timers
+$ clock --timer 4m Tea
+$ clock --alarm 7:30 mon-fri Get up
+$ clock --list
+$! clock timer
+~ date calendar
+@calendar apps
+= Dates and events
+: calendar [FILE.ics] | calendar --agenda [DAYS] | calendar --add "DAY [TIME]" TITLE [MINUTES]
+--agenda prints the next events in the terminal
+--add writes an event into the calendar. DAY is 2027-01-03, TIME 15:00; without it the event lasts all day. MINUTES is how long before it a message comes
+$! calendar --agenda 7
+$! calendar --add "2027-01-03 15:00" "Tea with Asha" 10
+~ cal clock
+@wellbeing apps
+= Journal, day planner, meals, tasks, habits, water, breathing, memory games and quotes
+: wellbeing [PAGE] | wellbeing --drink ML | wellbeing --task "TEXT" | wellbeing --tasks | wellbeing --quote
+PAGE one of today, journal, planner, meals, tasks, habits, water, breathe, games, quotes, trends
+--drink notes a glass of water; a negative number takes it back
+--task adds a task; words such as tomorrow, friday, 3 jan, every week and ! are understood
+--tasks prints what has to be done today
+--quote prints the quote of the day
+$ wellbeing --drink 250
+$ wellbeing --task "Pay the rent every month 1 jan !"
+$ wellbeing --tasks
+$ wellbeing --quote
+$! wellbeing journal
+~ calendar ambience clock notes
+@ambience apps
+= Rain, wind, a fire and other sounds to work or sleep with
+: ambience [NAME] | ambience --play [NAME] | ambience --for MINUTES | ambience --pause | ambience --stop | ambience --list | ambience --render FILE SECONDS NAME
+NAME a scene, a mix of yours or a single sound; a part of the name is enough
+--play plays without a window; the player in the panel stops it again
+--for ends by itself after so many minutes
+--pause pauses, or goes on
+--stop ends it
+--list prints all scenes and sounds
+--render writes the sound into a .wav or .flac file
+$ ambience --list | head -n 5
+$ ambience --render rain.wav 2 "Rainy night"
+$! ambience "By the sea"
+$! ambience --play "Sleep well" --for 30
+~ music clock soundrec
+@dictionary apps
+= What English words mean, without the internet
+: dictionary [WORD] | dictionary --print WORD...
+--print prints the meanings in the terminal
+$! dictionary --print serendipity
+~ guide
+@maps apps
+= Maps, places and routes from OpenStreetMap
+: maps [PLACE | LATITUDE,LONGITUDE | FILE.gpx] | maps --from PLACE --to PLACE [--by car|bicycle|foot]
+--from where the route begins
+--to where it ends
+--by how to go; car when it is not said
+$! maps "Taj Mahal"
+$! maps --from Agra --to Delhi --by bicycle
+~ browser
+@passwords apps
+= Keeps your passwords in an encrypted vault
+: passwords
+$! passwords
+~ passwd
+@archiver apps
+= Look into zip and tar files
+: archiver [FILE] | archiver -e FILE
+-e unpacks it at once
+$! archiver Downloads/pictures.zip
+~ zip tar
+@languages apps
+= Which programming languages are there
+: languages
+$! languages
+~ python3 gcc
+@dbstudio apps
+= Databases: tables like sheets, statements, diagrams, 20 lessons for SQL
+: dbstudio [FILE]
+Opens SQLite databases (.db, .sqlite, .sqlite3) and files with statements (.sql). A CSV file becomes a table when you drop it on the window.
+$! dbstudio books.db
+$! dbstudio query.sql
+~ sqlite3
+@gamestudio apps
+= 32 games: arcade, puzzles, board games, cards, sport
+: gamestudio [GAME] | gamestudio --list
+GAME the short name of a game, for example chess or sudoku
+--list prints the short names of all games
+$ gamestudio --list | head -n 5
+$! gamestudio chess
+$! gamestudio carrom
+~ wellbeing
+@g2048 apps
+= The game with the numbers
+: g2048
+$! g2048
+~ gamestudio
+@mines apps
+= Find all mines
+: mines
+$! mines
+~ gamestudio
+@snake apps
+= Eat, grow, survive
+: snake
+$! snake
+~ gamestudio
+@antivirus apps
+= Looks for harmful files
+: antivirus [FILE] | antivirus --scan FILE... | --quarantine | --guard
+--scan looks in the terminal; the exit status is 1 when something was found
+--quarantine shows what was locked away
+--guard watches Downloads and the desktop (started with the desktop)
+$! antivirus --scan Downloads
+~ cleaner
+@cleaner apps
+= Frees memory and storage
+: cleaner
+$! cleaner
+~ du free antivirus
+@assistant apps
+= Ask how something works, or let it be done
+: assistant [QUESTION] | assistant --ask QUESTION
+--ask answers in the terminal
+$! assistant "how do I change the wallpaper"
+$ assistant --ask "15% of 2400"
+$ assistant --ask "what does ls -la do"
+~ guide help man
+@guide apps
+= This guide
+: guide [COMMAND]
+$! guide tar
+~ man help
+@welcome apps
+= First steps
+: welcome
+$! welcome
+~ help settings
+@gallery apps
+= For developers: all parts that windows are made of
+: gallery
+$! gallery
+~ editor
+@aura system
+= The desktop itself: windows, panel, start menu
+: aura
+Started by the system.
+~ welcome
+@vacpi system
+= Reads the tables of the firmware: battery, touchpad, lid
+: vacpi show|try|save FOLDER
+Started by the system. "vacpi show" tells what it has found; good to send along when some hardware does not work.
+* show what was found
+* save writes the tables into a folder
+$! vacpi show
+~ lspci dmesg
+@lang system
+= Starts the languages of the language pack
+: (called as python3, gcc, java …)
+You do not call it by this name.
+~ languages
+@init system
+= The first program: starts everything else
+: init
+Started by the kernel, not by you. It starts the system service, the firmware service and the desktop, and turns the computer off in an orderly way.
+~ vsysd poweroff
+@vsysd system
+= The system service: accounts, network, disks, time
+: vsysd
+Started by init. "vsys" talks to it.
+~ vsys
+@vinstall system
+= The part of the installer that writes to the disk
+: vinstall --run FILE | --bootconf splash|resolution|keymap VALUE | --mkfat DEVICE LABEL | --packs | --extra
+Used by the app "Install VectraOS" and by the system service. Everything it does to a disk is final.
+~ installer
+@vapps system
+= One program that holds all desktop apps
+: vapps --list
+Each app is a name of this program. That saves a lot of memory, because they share their code.
+--list prints the names
+$ vapps --list | wc -l
+~ box
+@micro system
+= The program behind microjava, microcpp and microrust
+: microjava FILE, microcpp FILE or microrust FILE
+~ microjava microcpp microrust

@@ -17,6 +17,16 @@ LOCK = ROOT / "tools" / "sources.lock"
 GH = "https://github.com"
 RAW = "https://raw.githubusercontent.com"
 
+
+def font(folder, base, name, sub=""):
+    """the four styles of a font and its licence"""
+    d = {
+        f"{folder}/{name}-{s}.ttf": (f"{RAW}/{base}/{sub}{name}-{s}.ttf", "file")
+        for s in ("Regular", "Bold", "Italic", "BoldItalic")
+    }
+    return {**d, f"{folder}/OFL.txt": (f"{RAW}/{base}/OFL.txt", "file")}
+
+
 # name -> (url, kind)   kind: "tar" strips one leading directory, "zip" keeps paths, "file" copies
 SOURCES = {
     "limine": (f"{GH}/limine-bootloader/limine/releases/download/v12.12.0/limine-binary.tar.xz", "tar"),
@@ -37,11 +47,39 @@ SOURCES = {
     "lua": (f"{GH}/lua/lua/archive/refs/tags/v5.5.1.tar.gz", "tar"),
     "tinycc": (f"{GH}/TinyCC/tinycc/archive/812efdd02eca37ff7602602550f1752f367ef38e.tar.gz", "tar"),
     "bearssl": ("https://bearssl.org/bearssl-0.6.tar.gz", "tar"),
+    "sqlite": ("https://sqlite.org/2026/sqlite-amalgamation-3550000.zip", "zip"),
     "inter": (f"{GH}/rsms/inter/releases/download/v4.1/Inter-4.1.zip", "zip"),
     "jetbrains-mono": (f"{GH}/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip", "zip"),
     "liberation-fonts": (
         f"{GH}/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
         "tar",
+    ),
+    "agl/glyphlist.txt": (
+        f"{RAW}/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/glyphlist.txt",
+        "file",
+    ),
+    "agl/zapfdingbats.txt": (
+        f"{RAW}/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/zapfdingbats.txt",
+        "file",
+    ),
+    "agl/LICENSE.md": (f"{RAW}/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/LICENSE.md", "file"),
+    "dejavu": (f"{GH}/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2", "tar"),
+    # fonts as wide as those of other office programs: Calibri, Cambria, Georgia, Comic Sans
+    **font("carlito", "google/fonts/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito", "Carlito"),
+    **font("caladea", "google/fonts/13c010f766052c13fa9cc8c656008cee55fb4775/ofl/caladea", "Caladea"),
+    **font("gelasio", "SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2", "Gelasio", "fonts/ttf/"),
+    **font("comic-neue", "google/fonts/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue", "ComicNeue"),
+    # pictures and films
+    "libwebp": (f"{GH}/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz", "tar"),
+    "ffmpeg": ("https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz", "tar"),
+    "x264": (f"{GH}/mirror/x264/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz", "tar"),
+    "nasm": (
+        "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz",
+        "tar",
+    ),  # only builds the two others
+    "wordnet/plus-json.zip": (
+        f"{GH}/globalwordnet/english-wordnet/releases/download/2026-edition/english-wordnet-2026-plus-json.zip",
+        "file",
     ),
 }
 

@@ -16,7 +16,7 @@ typedef int32_t s32;
 typedef int64_t s64;
 typedef s64 ssize_t;
 
-#define VECTRA_VERSION "1.0"
+#define VECTRA_VERSION "1.1"
 #define PAGE_SHIFT     12
 #define PAGE_SIZE      4096UL
 #define PAGE_MASK      (~(PAGE_SIZE - 1))

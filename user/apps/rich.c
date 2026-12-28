@@ -2,8 +2,8 @@
 #include "rich.h"
 
 enum { K_OTHER, K_TYPE, K_ERASE };
-static const float PAD = 5, LIST_STEP = 20;  // inside table cells; per list level
-#define PIC "\xEF\xBF\xBC"                   // U+FFFC stands for a picture
+static const float PAD = 5, LIST_STEP = RD_STEP;  // inside table cells; per list level
+#define PIC "\xEF\xBF\xBC"                        // U+FFFC stands for a picture
 
 // ---- paragraphs ---------------------------------------------------------------------------------
 static void stale(struct para *p) {
@@ -135,15 +135,19 @@ static bool same_cell(const struct para *a, const struct para *b) {
     return a->a.tbl == b->a.tbl && (!a->a.tbl || (a->a.row == b->a.row && a->a.col == b->a.col));
 }
 
-static void in_cell(struct para *p, const struct pattr *a) {
+void rp_cell(struct para *p, const struct pattr *a) {
     p->a.tbl = a->tbl;
     p->a.row = a->row;
     p->a.col = a->col;
     p->a.span = a->span;
     p->a.vjoin = a->vjoin;
     p->a.head = a->head;
+    p->a.high = a->high;
+    p->a.va = a->va;
     if (a->tbl) p->a.shade = a->shade;
 }
+
+static bool hidden(const struct para *p) { return p->a.tbl && p->a.vjoin; }  // its cell belongs to the one above
 
 // ---- documents ----------------------------------------------------------------------------------
 static void style(struct rdoc *d, const char *name, float size, int font, int fl, color col, float before, float after,
@@ -166,9 +170,10 @@ struct rdoc *rd_new(void) {
     d->ml = d->mr = 71;
     d->mt = d->mb = 71;
     d->gap = 18;
+    d->tabs = 36;
     d->stale = true;
     rd_font(d, "Inter");
-    rd_font(d, "Liberation Serif");
+    rd_font(d, "Times New Roman");
     rd_font(d, "JetBrains Mono");
     style(d, "Normal", 11, 0, 0, 0, 0, 7, 1.2f, 0, 0);
     style(d, "Title", 26, 0, C_BOLD, 0, 0, 3, 1.1f, 0, S_SUBTITLE);
@@ -178,7 +183,8 @@ struct rdoc *rd_new(void) {
     style(d, "Heading 3", 12, 0, C_BOLD, 0, 10, 3, 1.15f, 3, 0);
     style(d, "Heading 4", 11, 0, C_BOLD | C_ITALIC, 0, 8, 3, 1.15f, 4, 0);
     style(d, "Quote", 11, 0, C_ITALIC, RGB(0x475467), 2, 9, 1.25f, 0, 0);
-    d->st[S_QUOTE].p.left = 18;
+    struct pattr *q = &d->st[S_QUOTE].p;
+    q->left = 18, q->edge = EDGE_LEFT, q->ewide = 10, q->eroom = 8, q->ecol = RGB(0xC5CAD6);
     style(d, "Code", 9.5f, 2, 0, 0, 0, 0, 1.2f, 0, S_CODE);
     d->st[S_CODE].p.left = d->st[S_CODE].p.right = 8;
     d->st[S_CODE].p.shade = RGB(0xF2F4F7);
@@ -194,9 +200,16 @@ static void undo_free(struct rundo *u) {
     free(u->tb);
 }
 
+static void rb_free(struct rband *b) {
+    for (int i = 0; i < b->np; i++) rp_free(b->p[i]);
+    free(b->p);
+    *b = (struct rband){ 0 };
+}
+
 void rd_free(struct rdoc *d) {
     if (!d) return;
     for (int i = 0; i < d->np; i++) rp_free(d->p[i]);
+    for (int k = 0; k < 4; k++) rb_free(&d->band[k]);
     for (int i = 0; i < d->nu; i++) undo_free(&d->u[i]);
     for (int i = 0; i < d->nlink; i++) free(d->link[i]);
     for (int i = 0; i < d->npic; i++) {
@@ -204,9 +217,11 @@ void rd_free(struct rdoc *d) {
         for (int k = i + 1; k < d->npic; k++)
             if (d->pic[k].data == d->pic[i].data) last = false;
         if (last) {
+            pm_drop(d->pic[i].data);
             free(d->pic[i].data);
-            image_free(d->pic[i].im);
         }
+        free(d->pic[i].src);
+        free(d->pic[i].alt);
     }
     free(d->p);
     free(d->u);
@@ -231,6 +246,7 @@ struct rdoc *rd_clone(const struct rdoc *o) {
     d->npic = 0;
     d->tb = malloc(MAX(1, o->ntb) * sizeof(*d->tb));
     if (o->ntb) memcpy(d->tb, o->tb, o->ntb * sizeof(*d->tb));
+    memset(d->band, 0, sizeof(d->band));
     d->u = NULL;
     d->nu = d->at = d->saved = 0;
     d->cell = NULL;
@@ -240,30 +256,21 @@ struct rdoc *rd_clone(const struct rdoc *o) {
     return d;
 }
 
-int rd_family(const char *n) {
-    static const char *const SERIF[] = { "serif", "times", "georgia", "cambria", "garamond", "palatino", "roman",
-        "book", "century", "minion", "didot", "baskerville", "constantia" },
-                             *const MONO[] = { "mono", "courier", "consol", "menlo", "code", "terminal", "typewriter" };
-    for (int i = 0; i < LEN(MONO); i++)
-        if (strcasestr(n, MONO[i])) return 2;
-    if (strcasestr(n, "sans")) return 0;
-    for (int i = 0; i < LEN(SERIF); i++)
-        if (strcasestr(n, SERIF[i])) return 1;
-    return 0;
-}
-
 int rd_font(struct rdoc *d, const char *name) {
     for (int i = 0; i < d->nfont; i++)
         if (!strcasecmp(d->font[i], name)) return i;
     if (d->nfont == LEN(d->font)) return rd_family(name);
     snprintf(d->font[d->nfont], sizeof(d->font[0]), "%s", name);
+    d->ft[d->nfont] = fnt_of(name);
     return d->nfont++;
 }
 
 int rd_face(const struct rdoc *d, const struct cattr *a) {
-    static const u8 F[3][4] = { { F_REG, F_BOLD, F_ITALIC, F_BOLDITALIC },
-        { F_SERIF, F_SERIFBOLD, F_SERIFITALIC, F_SERIFBOLDITALIC }, { F_MONO, F_MONOBOLD, F_MONO, F_MONOBOLD } };
-    return F[a->font < 3 ? a->font : a->font < d->nfont ? rd_family(d->font[a->font]) : 0][a->fl & 3];
+    return fnt_face(d->ft[a->font < d->nfont ? a->font : 0], a->fl);
+}
+
+static void rise(const struct rdoc *d, const struct cattr *a, float size, float *up, float *down) {
+    fnt_rise(d->ft[a->font < d->nfont ? a->font : 0], size, up, down);
 }
 
 int rd_link(struct rdoc *d, const char *url) {
@@ -285,21 +292,32 @@ static int pic_add(struct rdoc *d, struct rpic k) {
 
 int rd_pic(struct rdoc *d, const void *data, size_t n, const char *ext, float w, float h) {
     if (!data || !n) return 0;
+    if (meta_is(data, n)) {
+        size_t m;
+        float mw, mh;
+        u8 *b = meta_png(data, n, &m, &mw, &mh);
+        int k = b ? rd_pic(d, b, m, "png", w > 0 ? w : mw, w > 0 ? h : mh) : 0;
+        free(b);
+        return k;
+    }
     for (int i = 0; i < d->npic; i++)
         if (d->pic[i].n == n && !memcmp(d->pic[i].data, data, n)) {
             struct rpic k = d->pic[i];
-            k.w = w > 0 ? w : k.im->w * 0.75f;
-            k.h = w > 0 ? h : k.im->h * 0.75f;
+            int iw = 1, ih = 1;
+            k.src = k.alt = NULL;
+            image_size(data, n, &iw, &ih);
+            k.w = w > 0 ? w : iw * 0.75f;
+            k.h = w > 0 ? h : ih * 0.75f;
             return pic_add(d, k);
         }
-    struct image *m = image_decode(data, n);
-    if (!m) return 0;
-    struct rpic k = { .im = m, .data = malloc(n), .n = n, .w = w, .h = h };
+    int iw, ih;
+    if (!image_size(data, n, &iw, &ih)) return 0;
+    struct rpic k = { .data = malloc(n), .n = n, .w = w, .h = h };
     memcpy(k.data, data, n);
     snprintf(k.ext, sizeof(k.ext), "%s", ext);
     if (w <= 0) {
-        k.w = m->w * 0.75f;
-        k.h = m->h * 0.75f;
+        k.w = iw * 0.75f;
+        k.h = ih * 0.75f;
     }
     return pic_add(d, k);
 }
@@ -327,11 +345,53 @@ struct rtable *rd_table(struct rdoc *d, u32 id) {
     memset(t, 0, sizeof(*t));
     t->id = k;
     t->lines = true;
-    t->pad = PAD;
+    t->pad = t->side = PAD;
     return t;
 }
 
 static void tables_tidy(struct rdoc *d);
+
+// letters of the fonts Symbol and Wingdings become the signs that they show, so that they need no font of their own
+static void signs_tidy(struct rdoc *d, struct para **v, int n) {
+    u8 kind[LEN(d->font)] = { 0 };
+    int plain = 0;
+    for (int i = 0; i < d->nfont; i++) kind[i] = sign_font(d->font[i]);
+    while (plain < d->nfont && kind[plain]) plain++;
+    if (plain == d->nfont) plain = 0;
+    for (int i = 0; i < n; i++) {
+        struct para *p = v[i];
+        bool some = false;
+        for (int r = 0; r < p->nr; r++) some |= kind[p->r[r].a.font < d->nfont ? p->r[r].a.font : 0] != 0;
+        for (int k = 0; k + 2 < p->n && !some; k++)
+            some = (u8)p->s[k] == 0xEF && ((u8)p->s[k + 1] & 0xFC) == 0x80;  // U+F000 to U+F0FF
+        if (!some) continue;
+        struct para *q = rp_new(d, p->a.style);
+        q->a = p->a;
+        struct cattr own = d->st[p->a.style].c;
+        int font = own.font < d->nfont && !kind[own.font] ? own.font : plain;
+        q->r[0].a = p->r[0].a;
+        if (kind[q->r[0].a.font < d->nfont ? q->r[0].a.font : 0]) q->r[0].a.font = font;
+        for (int r = 0, at = 0; r < p->nr; at += p->r[r++].n) {
+            struct cattr a = p->r[r].a;
+            int f = kind[a.font < d->nfont ? a.font : 0];
+            for (int k = at; k < at + p->r[r].n;) {
+                u32 c;
+                int l = utf8_get(p->s + k, &c);
+                if (l < 1) break;
+                bool own_ = c >= 0xF000 && c < 0xF100;
+                u32 s = (own_ || (f && c > 32 && c < 0x100)) && !a.pic ? sign_of(f ? f : 1, c & 255) : 0;
+                if (own_ && !s) s = c == 0xF020 ? ' ' : 0x2022;
+                char u[8];
+                struct cattr b = a;
+                if (f) b.font = font;
+                rp_add(q, s ? u : p->s + k, s ? utf8_put(u, s) : l, b);
+                k += l;
+            }
+        }
+        rp_free(p);
+        v[i] = q;
+    }
+}
 
 void rd_ready(struct rdoc *d) {
     // the empty paragraph of rd_new()
@@ -342,6 +402,16 @@ void rd_ready(struct rdoc *d) {
     }
     if (!d->np || (d->p[d->np - 1]->a.tbl && !d->only_table)) rd_push(d, rp_new(d, 0));
     tables_tidy(d);
+    for (int k = 0; k < 4; k++)
+        if (d->band[k].np) {
+            struct rband t = { d->p, d->np };
+            d->p = d->band[k].p, d->np = d->band[k].np;
+            tables_tidy(d);
+            d->band[k] = (struct rband){ d->p, d->np };
+            d->p = t.p, d->np = t.np;
+        }
+    signs_tidy(d, d->p, d->np);
+    for (int k = 0; k < 4; k++) signs_tidy(d, d->band[k].p, d->band[k].np);
     for (int i = 0; i < d->nu; i++) undo_free(&d->u[i]);
     d->nu = d->at = d->saved = 0;
     d->c = d->a = (struct rpos){ 0, 0 };
@@ -360,8 +430,45 @@ static bool wide_letter(u32 c) {
 
 static color link_col(const struct rdoc *d) { return d->lcol ? d->lcol : RGB(0x1A5FD0); }
 
+static float list_step(const struct rdoc *d) { return d->step > 0 ? d->step : LIST_STEP; }
+static float hang_of(const struct rdoc *d, const struct para *p) {
+    return p->a.hang > 0 ? p->a.hang : list_step(d);
+}  // from the sign of a list entry to its text
+static float first_in(const struct para *p) { return p->a.list ? p->wide : p->a.first; }  // of the first line
+
+color rd_grid(const struct rdoc *d, const struct rtable *t) {
+    color ink = d->ink ? d->ink : RGB(0x14171F);
+    return t->grid ? t->grid : mix(luma(ink) < 0.5f ? RGB(0xFFFFFF) : RGB(0), ink, 0.3f);
+}
+
 static float indent(const struct rdoc *d, const struct para *p) {
-    return p->a.left + (p->a.list ? (d->step > 0 ? d->step : LIST_STEP) * (p->a.level + 1) : 0);
+    return p->a.left + (p->mw > 0 ? p->mw : p->a.list && p->a.hang <= 0 ? list_step(d) * (p->a.level + 1) : 0);
+}
+
+void tab_put(u16 *tab, float at, int how, int lead) {
+    int v = CLAMP((int)lroundf(at * 2), 1, 4095), n = 0;
+    for (int i = 0; i < RD_TABS; i++)
+        if (tab[i] && abs((tab[i] & 4095) - v) > 1) tab[n++] = tab[i];
+    memset(tab + n, 0, (RD_TABS - n) * sizeof(*tab));
+    if (how < 0 || n == RD_TABS) return;
+    for (; n && (tab[n - 1] & 4095) > v; n--) tab[n] = tab[n - 1];
+    tab[n] = v | (how & 3) << 12 | (lead & 3) << 14;
+}
+
+// where a tab at x leads to: the next place of the paragraph, where its other lines begin, or the next one of all. end:
+// of the line
+static float next_stop(const struct rdoc *d, const struct para *p, float x, float end, u16 *stop) {
+    float hang = p->a.first < 0 && !p->a.list ? p->a.left : 0, step = d->tabs > 1 ? d->tabs : 36;
+    *stop = 0;
+    for (int i = 0; i < RD_TABS && p->a.tab[i]; i++) {
+        float at = TAB_AT(p->a.tab[i]);
+        if (at <= x + 0.5f) continue;
+        if (hang > x + 0.5f && hang < at) break;
+        *stop = p->a.tab[i];
+        return TAB_HOW(*stop) ? MIN(at, MAX(end, x)) : at;
+    }
+    if (hang > x + 0.5f) return hang;
+    return (floorf((x + 0.5f) / step) + 1) * step;
 }
 
 // a piece of a line with one look: text, a tab, or a picture
@@ -369,6 +476,7 @@ struct seg {
     int a, b;
     float x, w;
     struct cattr at;
+    u8 lead;
 };
 
 static float pic_width(const struct rdoc *d, struct cattr a, float room, float *h) {
@@ -386,10 +494,34 @@ static float pic_width(const struct rdoc *d, struct cattr a, float room, float *
     return w;
 }
 
+// how much of the text behind the tab i stands left of the place where it stops
+static float behind(const struct rdoc *d, const struct para *p, const struct seg *o, int i, int k, int how) {
+    int e = i + 1, sign = -1;
+    float w = 0;
+    for (; e < k && p->s[o[e].a] != '\t' && p->s[o[e].a] != '\v'; e++) w += o[e].w;
+    if (e == i + 1) return 0;
+    const struct seg *q = &o[e - 1];
+    int b = q->b, to = b;
+    while (b > q->a && p->s[b - 1] == ' ') b--;
+    if (b < q->b && !q->at.pic) w -= q->w - text_wn(rd_face(d, &q->at), size_of(&q->at), p->s + q->a, b - q->a);
+    if (how != TS_POINT) return how == TS_CENTER ? w / 2 : w;
+    for (int c = o[i + 1].a; c + 1 < to; c++)
+        if ((p->s[c] == '.' || p->s[c] == ',') && isdigit((u8)p->s[c + 1])) sign = c;
+    if (sign >= 0 && p->s[sign] == ',' && sign + 3 < to && isdigit((u8)p->s[sign + 2]) && isdigit((u8)p->s[sign + 3]) &&
+        !(sign + 4 < to && isdigit((u8)p->s[sign + 4])))
+        sign = -1;  // 1,250
+    if (sign < 0) return w;
+    w = 0;
+    for (e = i + 1; e < k && o[e].a < sign; e++)
+        w += o[e].b <= sign ? o[e].w : text_wn(rd_face(d, &o[e].at), size_of(&o[e].at), p->s + o[e].a, sign - o[e].a);
+    return w;
+}
+
 static struct seg *segments(const struct rdoc *d, const struct para *p, const struct rline *l, int *n) {
     static struct seg *o;
     static int cap;
     int k = 0, at = 0;
+    bool tabs = false;
     float x = l->x, room = p->lw - indent(d, p) - p->a.right;
     for (int r = 0; r < p->nr; r++) {
         int from = MAX(at, l->a), to = MIN(at + p->r[r].n, l->b);
@@ -404,7 +536,8 @@ static struct seg *segments(const struct rdoc *d, const struct para *p, const st
             char c = p->s[from];
             if (c == '\t') {
                 e++;
-                w = (floorf((x + 0.5f) / 36) + 1) * 36 - x;
+                w = 0;
+                tabs = true;
             } else if (c == '\v') {
                 e++;
                 w = 0;
@@ -413,16 +546,28 @@ static struct seg *segments(const struct rdoc *d, const struct para *p, const st
                 w = pic_width(d, a, room, &h);
             } else {
                 while (e < to && p->s[e] != '\t' && p->s[e] != '\v')
-                    if (p->s[e++] == ' ' && l->gap > 0) break;
+                    if (p->s[e++] == ' ' && l->gap > 0 && e > l->wide) break;
                 w = text_wn(f, z, p->s + from, e - from);
-                if (l->gap > 0 && p->s[e - 1] == ' ') w += l->gap;
+                if (l->gap > 0 && e > l->wide && p->s[e - 1] == ' ') w += l->gap;
             }
-            o[k++] = (struct seg){ from, e, x, w, a };
+            o[k++] = (struct seg){ from, e, x, w, a, 0 };
             x += w;
             from = e;
         }
     }
     *n = k;
+    if (!tabs) return o;
+    x = l->x;
+    for (int i = 0; i < k; i++) {
+        o[i].x = x;
+        if (p->s[o[i].a] == '\t') {
+            u16 stop;
+            float to = next_stop(d, p, x, p->lw - p->a.right, &stop);
+            if (TAB_HOW(stop)) to -= behind(d, p, o, i, k, TAB_HOW(stop));
+            o[i].w = MAX(to - x, 0), o[i].lead = TAB_LEAD(stop);
+        }
+        x += o[i].w;
+    }
     return o;
 }
 
@@ -441,7 +586,8 @@ static float x_of(const struct rdoc *d, const struct para *p, const struct rline
     return x;
 }
 
-static void finish_line(const struct rdoc *d, struct para *p, int a, int b, float w, float room, bool last) {
+// from: where the text begins that may be stretched, -1 = none of it
+static void finish_line(const struct rdoc *d, struct para *p, int a, int b, float w, float room, bool last, int from) {
     p->l = realloc(p->l, (p->nl + 1) * sizeof(*p->l));
     struct rline *l = &p->l[p->nl];
     memset(l, 0, sizeof(*l));
@@ -462,25 +608,28 @@ static void finish_line(const struct rdoc *d, struct para *p, int a, int b, floa
             desc = MAX(desc, 2);
             continue;
         }
-        int f = rd_face(d, &k);
-        float z = k.size / 2.0f;
-        asc = MAX(asc, font_asc(f, z));
-        desc = MAX(desc, line_h(f, z) - font_asc(f, z));
+        float z = k.size / 2.0f, up, down;
+        rise(d, &k, z, &up, &down);
+        if (d->even) { up = z, down = 0.2f * z; }
+        asc = MAX(asc, up);
+        desc = MAX(desc, down);
     }
     float line_ = p->a.line > 0 ? p->a.line : 1;
     bool pic = false;
     for (int r = 0; r < p->nr; r++) pic |= p->r[r].a.pic != 0;
     if (pic) line_ = MIN(line_, 1.1f);
     l->h = (asc + desc) * line_;
-    l->asc = asc + (l->h - asc - desc) / 2;
-    float ind = indent(d, p) + (p->nl == 0 && !p->a.list ? p->a.first : 0);
+    l->asc = !d->even ? asc + (l->h - asc - desc) / 2 : line_ < 1 ? l->h * 0.8f : MAX(l->h - desc, 1);
+    if (p->a.fix > 0 && !pic) l->h = p->a.fix, l->asc = d->even ? MAX(l->h - desc, 1) : l->h * 0.8f;
+    else if (p->a.fix < 0 && l->h < -p->a.fix) l->asc += -p->a.fix - l->h, l->h = -p->a.fix;
+    float ind = indent(d, p) + (p->nl == 0 ? first_in(p) : 0);
     int e = b;
     while (e > a && p->s[e - 1] == ' ') e--;
     if (p->a.align == A_CENTER) ind += (room - w) / 2;
     else if (p->a.align == A_RIGHT) ind += room - w;
-    else if (p->a.align == A_JUSTIFY && !last && !memchr(p->s + a, '\t', b - a)) {
+    else if (p->a.align == A_JUSTIFY && !last && from >= 0) {
         int gaps = 0;
-        for (int i = a; i < e; i++) gaps += p->s[i] == ' ';
+        for (int i = l->wide = from; i < e; i++) gaps += p->s[i] == ' ';
         if (gaps && room > w) l->gap = (room - w) / gaps;
     }
     l->x = ind;
@@ -494,9 +643,14 @@ static void lay(const struct rdoc *d, struct para *p, float width) {  // breaks 
     int i = 0;
     bool forced = false;
     do {
-        float room = MAX(12, width - indent(d, p) - p->a.right - (p->nl == 0 && !p->a.list ? p->a.first : 0)), x = 0,
-              ink = 0, bx = 0;
-        int start = i, brk = -1, j = i, end = -1, r = 0, at = 0;
+        float room = MAX(12, width - indent(d, p) - p->a.right - (p->nl == 0 ? first_in(p) : 0)), x = 0, ink = 0,
+              bx = 0;
+        int start = i, brk = -1, j = i, end = -1, r = 0, at = 0, just = i;
+        // the text behind a tab may end at its place or stand around it: x counts what is written, PEN says where that
+        // ends
+        float hold = 0, from = 0;
+        u16 stop = 0;
+#define PEN(v) (!TAB_HOW(stop) ? (v) : MAX(v, hold + (TAB_HOW(stop) == TS_CENTER ? ((v) - from) / 2 : 0)))
         forced = false;
         while (r < p->nr - 1 && at + p->r[r].n <= i) at += p->r[r++].n;
         while (j < p->n) {
@@ -511,18 +665,28 @@ static void lay(const struct rdoc *d, struct para *p, float width) {  // breaks 
                 break;
             }
             if (c == '\t') {
-                float ind = indent(d, p) + (p->nl == 0 && !p->a.list ? p->a.first : 0);
-                w = (floorf((ind + x + 0.5f) / 36) + 1) * 36 - ind - x;
-                if (x + w > room && brk > start) {
-                    end = brk;
-                    ink = bx;
-                    break;
+                float ind = indent(d, p) + (p->nl == 0 ? first_in(p) : 0), pen = PEN(x);
+                u16 next;
+                float to = next_stop(d, p, ind + pen, width - p->a.right, &next) - ind;
+                if ((TAB_HOW(next) ? pen : to) >
+                    room) {  // its place is outside: it goes on in the next line, or ends here when nothing follows
+                    int q = j;
+                    while (q < p->n && (p->s[q] == '\t' || p->s[q] == ' ')) q++;
+                    if (q == p->n || p->s[q] == '\v') to = MAX(pen, room);
+                    else if (j > start) {
+                        end = j;
+                        ink = pen;
+                        break;
+                    }
                 }
-                x += w;
-                ink = x;
+                just = TAB_HOW(next) ? -1 : j + 1;
+                stop = next;
+                hold = to;
+                from = x = TAB_HOW(next) ? pen : to;
+                ink = PEN(x);
                 j++;
                 brk = j;
-                bx = x;
+                bx = ink;
                 continue;
             }
             if (c == ' ') {
@@ -560,7 +724,7 @@ static void lay(const struct rdoc *d, struct para *p, float width) {  // breaks 
                 }
                 w = text_wn(f, z, p->s + j, k - j);
             }
-            if (x + w > room + 0.01f) {
+            if (PEN(x + w) > room + 0.01f) {
                 if (brk > start) {
                     end = brk;
                     ink = bx;
@@ -586,21 +750,24 @@ static void lay(const struct rdoc *d, struct para *p, float width) {  // breaks 
                 }
             }
             x += w;
-            ink = x;
+            ink = PEN(x);
             j = k;
             if (may) {
                 brk = j;
-                bx = x;
+                bx = ink;
             }
         }
+#undef PEN
         if (end < 0) end = p->n;
-        finish_line(d, p, start, end, ink, room, end >= p->n || forced);
+        finish_line(d, p, start, end, ink, room, end >= p->n || forced, just);
         i = end;
     } while (i < p->n || forced);
 }
 
 // ---- places on pages ----------------------------------------------------------------------------
-static float page_top(const struct rdoc *d, int page) { return page * (d->ph + d->gap) + d->mt; }
+static float page_top(const struct rdoc *d, int page) {
+    return page * (d->ph + d->gap) + d->mt + (page > d->tpage ? d->thead : 0);
+}
 int rd_page_of(const struct rdoc *d, float y) { return d->ph > 0 ? MAX(0, (int)floorf(y / (d->ph + d->gap))) : 0; }
 
 // moves y to the next page when h does not fit; true at the top of a page
@@ -625,125 +792,329 @@ static void cell_add(struct rdoc *d, struct rcell k) {
     d->cell[d->ncell++] = k;
 }
 
+struct trow {
+    int from, to;  // its cells
+    float y, end, h;
+};
+struct tjoin {  // a cell of several rows
+    int cell, r0, r1;
+};
+
+static int by_end(const void *a, const void *b) {
+    const struct tjoin *x = a, *y = b;
+    return x->r1 != y->r1 ? x->r1 - y->r1 : y->r0 - x->r0;
+}
+
+static bool goes_on(const struct rdoc *d, const struct trow *r, int col) {
+    for (int k = r->from; k < r->to; k++)
+        if (d->cell[k].col == col) return d->cell[k].vjoin;
+    return false;
+}
+
+static bool same_edge(const struct rdoc *d, int i, int k) {  // neighbours that have their lines together
+    if (k < 0 || k >= d->np) return false;
+    const struct pattr *a = &d->p[i]->a, *b = &d->p[k]->a;
+    return a->edge == b->edge && a->ecol == b->ecol && a->ewide == b->ewide && a->left == b->left &&
+        a->right == b->right && a->tbl == b->tbl && a->row == b->row && a->col == b->col &&
+        !(k > i ? b : a)->page_break;
+}
+
+static float edge_room(
+    const struct rdoc *d, int i, int side) {  // that the line above or below a paragraph needs, with its distance
+    const struct pattr *a = &d->p[i]->a;
+    return a->edge & side && !same_edge(d, i, side == EDGE_TOP ? i - 1 : i + 1) ? a->ewide / 4.0f + a->eroom : 0;
+}
+
+static float cell_gap(const struct rdoc *d, int i, int first) {  // free room above a paragraph of a cell
+    const struct pattr *a = &d->p[i]->a;
+    float above = i > first
+        ? edge_room(d, i - 1, EDGE_BOTTOM) + (d->office ? d->p[i - 1]->a.after : MIN(d->p[i - 1]->a.after, 4))
+        : 0;
+    return above + edge_room(d, i, EDGE_TOP) + (i > first || !d->only_table ? a->before : 0);
+}
+
+static float cell_end(const struct rdoc *d, const struct para *p, int i) {  // free room below its last paragraph
+    return edge_room(d, i, EDGE_BOTTOM) + (d->office ? p->a.after : 0);
+}
+
+static float cell_fill(struct rdoc *d, const struct rcell *c, float y) {  // puts the text there; where it ends
+    for (int m = c->p0; m < c->p1; m++) {
+        struct para *p = d->p[m];
+        y += cell_gap(d, m, c->p0);
+        p->y = y;
+        for (int g = 0; g < p->nl; g++) {
+            room_for(d, &y, p->l[g].h);
+            if (!g) p->y = y;
+            p->l[g].y = y;
+            y += p->l[g].h;
+        }
+    }
+    return y + (c->p1 > c->p0 ? cell_end(d, d->p[c->p1 - 1], c->p1 - 1) : 0);
+}
+
+static void row_end(
+    struct rdoc *d, struct trow *v, int r, const struct rcell *c, int r0, bool cut) {  // a cell whose last row this is
+    const struct rtable *t = rd_table(d, c->tbl);
+    float pad = t ? t->pad : 0, rest = 0;
+    int va = d->p[c->p0]->a.va;
+    if (!cut) {
+        float room = v[r].end - v[r].y;
+        for (int k = r; k > r0 && fabsf(v[k].y - v[k - 1].end) < .01f; k--) room += v[k - 1].end - v[k - 1].y;
+        if (rd_page_of(d, v[r0].y) == rd_page_of(d, v[r].y)) rest = MAX(0, room - c->r.h);
+        rest = va == VC_MIDDLE || (!va && d->only_table && t && !t->top) ? rest / 2 : va == VC_BOTTOM ? rest : 0;
+    }
+    float e = cell_fill(d, c, v[r0].y + pad + rest) + pad;
+    if (cut) v[r].end = MAX(v[r].end, e);
+}
+
 static int table_rows(struct rdoc *d, int i, float *y, float width) {
     u32 id = d->p[i]->a.tbl;
     struct rtable *t = rd_table(d, id);
-    struct rtable none = { .id = id, .ncol = 1, .w = { width } };
+    struct rtable none = { .id = id, .ncol = 1, .w = { width }, .side = PAD };
     if (!t) t = &none;
     float sum = 0;
     for (int k = 0; k < t->ncol; k++) sum += t->w[k];
-    float q = sum > width ? width / sum : 1;
-    while (i < d->np && d->p[i]->a.tbl == id) {
-        int row = d->p[i]->a.row, e = i, from = d->ncell;
-        float high = 0;
+    // wider than the text: as far as the page has room, otherwise it gets smaller
+    float left = t->at == A_LEFT ? MAX(t->left, 6 - d->ml) : 0,
+          most = d->ph > 0 && !d->only_table ? t->at == A_LEFT ? d->pw - d->ml - left - 6 : d->pw - 12 : width;
+    float q = sum > most ? width / sum : 1;
+    if (q < 1) left = 0;
+    else if (t->at) left = t->at == A_CENTER ? (width - sum) / 2 : width - sum;
+    left = MAX(left, 6 - d->ml);
+    struct trow *v = NULL;
+    struct tjoin *jn = NULL;
+    int n = 0, nj = 0, heads = 0;
+    for (; i < d->np && d->p[i]->a.tbl == id; n++) {  // what each cell needs
+        int row = d->p[i]->a.row, e = i;
+        if (n % 64 == 0 && !(v = realloc(v, (n + 64) * sizeof(*v)))) abort();
+        v[n] = (struct trow){ .from = d->ncell };
         while (e < d->np && d->p[e]->a.tbl == id && d->p[e]->a.row == row) {
             int a = e, col = d->p[e]->a.col, span = MAX(1, d->p[e]->a.span);
-            float x = d->ml, w = 0;
+            float x = d->ml + (d->only_table ? 0 : left), w = 0;
             for (int k = 0; k < t->ncol; k++)
                 if (k < col) x += t->w[k] * q;
                 else if (k < col + span) w += t->w[k] * q;
-            w = MAX(w, 24);
+            w = MAX(w, d->only_table ? 24 : 3);
             float h = 2 * t->pad;
             for (; e < d->np && d->p[e]->a.tbl == id && d->p[e]->a.row == row && d->p[e]->a.col == col; e++) {
                 struct para *p = d->p[e];
-                lay(d, p, w - 2 * PAD);
+                lay(d, p, MAX(w - 2 * t->side, 6));
                 float s = 0;
                 for (int k = 0; k < p->nl; k++) s += p->l[k].h;
-                p->x = x + PAD;
+                p->x = x + t->side;
                 p->h = s;
-                h += s + (e > a ? MIN(d->p[e - 1]->a.after, 4) : 0);
+                h += s + cell_gap(d, e, a);
             }
-            cell_add(d, (struct rcell){ a, e, 0, row, col, span, R(x, 0, w, h), d->p[a]->a.shade, d->p[a]->a.vjoin });
-            d->cell[d->ncell - 1].tbl = id;
-            high = MAX(MAX(high, h), d->only_table && d->p[a]->a.before > 0 ? d->p[a]->a.before : t->minh);
+            h += cell_end(d, d->p[e - 1], e - 1);
+            const struct pattr *at = &d->p[a]->a;
+            cell_add(d,
+                (struct rcell){ .p0 = a,
+                    .p1 = e,
+                    .tbl = id,
+                    .row = row,
+                    .col = col,
+                    .span = span,
+                    .r = R(x, 0, w, h),
+                    .shade = at->shade,
+                    .vjoin = at->vjoin && n });
+            v[n].h = MAX(v[n].h, d->only_table && at->before > 0 ? at->before : MAX(t->minh, at->high / 2.0f));
         }
-        room_for(d, y, MIN(high, d->ph - d->mt - d->mb));
-        for (int k = from; k < d->ncell; k++) {
-            struct rcell *c = &d->cell[k];
-            c->r.y = *y;
-            float at = *y + t->pad + (d->only_table && !t->top ? MAX(0, high - c->r.h) / 2 : 0);
-            c->r.h = high;
-            for (int m = c->p0; m < c->p1; m++) {
-                struct para *p = d->p[m];
-                if (m > c->p0) at += MIN(d->p[m - 1]->a.after, 4);
-                p->y = at;
-                for (int g = 0; g < p->nl; g++) {
-                    p->l[g].y = at;
-                    at += p->l[g].h;
-                }
-            }
-        }
-        *y += high;
+        v[n].to = d->ncell;
+        if (heads == n && d->p[i]->a.head) heads++;
         i = e;
     }
+    for (int r = 0; r < n; r++) {
+        bool all = true;
+        for (int k = v[r].from; k < v[r].to; k++) all &= d->cell[k].vjoin;
+        for (int k = v[r].from; k < v[r].to; k++) {
+            struct rcell *c = &d->cell[k];
+            int e = r;
+            while (e + 1 < n && goes_on(d, &v[e + 1], c->col)) e++;
+            c->more = e > r, c->down = c->vjoin ? 0 : e - r + 1;
+            if (c->vjoin ? all : e == r) v[r].h = MAX(v[r].h, c->r.h);
+            if (c->vjoin || e == r) continue;
+            if (nj % 64 == 0 && !(jn = realloc(jn, (nj + 64) * sizeof(*jn)))) abort();
+            jn[nj++] = (struct tjoin){ k, r, e };
+        }
+    }
+    if (nj) qsort(jn, nj, sizeof(*jn), by_end);
+    for (int k = 0; k < nj; k++) {  // the last row of a joined cell grows when the others have no room for it
+        float s = 0;
+        for (int r = jn[k].r0; r <= jn[k].r1; r++) s += v[r].h;
+        if (s < d->cell[jn[k].cell].r.h) v[jn[k].r1].h += d->cell[jn[k].cell].r.h - s;
+    }
+    float top = 0, page = d->ph - d->mt - d->mb;
+    for (int r = 0; r < heads; r++) top += v[r].h;
+    if (d->ph <= 0 || d->only_table || heads == n || top > page * .4f) heads = 0, top = 0;
+    d->tpage = 1 << 30, d->thead = 0;
+    for (int r = 0, at = 0; r < n; r++) {
+        float need =
+            r ? v[r].h : MAX(v[r].h, MIN(top + (n > heads ? v[heads].h : 0), page));  // the header is not alone
+        for (int k = v[r].from; k < v[r].to; k++) {
+            const struct rcell *c = &d->cell[k];
+            float s = v[r].h;
+            for (int e = r + 1; e < r + c->down && s < c->r.h - .1f; e++) s += v[e].h;
+            if (c->down > 1) need = MAX(need, s);
+        }
+        for (int e = r;
+            e + 1 < n && d->p[d->cell[v[e].from].p0]->a.keep & KP_NEXT && need + v[e + 1].h < page - d->thead; e++)
+            need += v[e + 1].h;
+        bool cut =
+            d->ph > 0 && !d->only_table && need > (page - d->thead) * .5f;  // goes over several pages when it has to
+        room_for(d, y, cut ? MIN(v[r].h, page * .2f) : need);
+        v[r].y = *y, v[r].end = *y + v[r].h;
+        if (cut) {
+            float h = v[r].h, bottom;
+            v[r].end = *y;
+            for (int g = rd_page_of(d, *y);
+                h > (bottom = g * (d->ph + d->gap) + d->ph - d->mb) - v[r].end + .05f && g < 100000; g++)
+                h -= bottom - v[r].end, v[r].end = page_top(d, g + 1);
+            v[r].end += h;
+            cut = rd_page_of(d, v[r].end - .1f) > rd_page_of(d, *y);
+        }
+        if (cut) v[r].end = *y;
+        for (int k = v[r].from; k < v[r].to; k++)
+            if (!d->cell[k].vjoin && !d->cell[k].more) row_end(d, v, r, &d->cell[k], r, cut);
+        for (; at < nj && jn[at].r1 == r; at++) row_end(d, v, r, &d->cell[jn[at].cell], jn[at].r0, cut);
+        for (int k = v[r].from; k < v[r].to; k++)
+            if (d->cell[k].vjoin) cell_fill(d, &d->cell[k], v[r].y);
+        if (cut && rd_page_of(d, v[r].end - .1f) == rd_page_of(d, *y))
+            v[r].end = MAX(v[r].end, MIN(*y + v[r].h, rd_page_of(d, *y) * (d->ph + d->gap) + d->ph - d->mb));
+        *y = v[r].end;
+        if (heads && r + 1 == heads) d->tpage = rd_page_of(d, v[r].y), d->thead = top;
+        int g0 = rd_page_of(d, v[r].y), g1 = MAX(g0, rd_page_of(d, v[r].end - .1f));
+        for (int k = v[r].from; k < v[r].to; k++) {  // a part for each page
+            const struct rcell all = d->cell[k];
+            for (int g = g0; g <= g1; g++) {
+                float a = g == g0 ? v[r].y : page_top(d, g),
+                      b = g == g1 ? v[r].end : g * (d->ph + d->gap) + d->ph - d->mb;
+                struct rcell part = all;
+                part.r.y = a, part.r.h = MAX(b - a, 0), part.more = all.more && g == g1;
+                if (g == g0) d->cell[k] = part;
+                else part.vjoin = false, cell_add(d, part);
+            }
+        }
+    }
+    if (heads && n)  // the header rows once more
+        for (int g = d->tpage + 1, last = rd_page_of(d, *y - .1f); g <= last; g++)
+            for (int k = v[0].from; k < v[heads - 1].to; k++) {
+                struct rcell c = d->cell[k];
+                c.dy = g * (d->ph + d->gap) + d->mt - v[0].y, c.r.y += c.dy;
+                cell_add(d, c);
+            }
+    d->thead = 0;
+    free(v), free(jn);
     return i;
 }
 
-static void number(struct rdoc *d) {
-    int n[10] = { 0 };
-    for (int i = 0; i < d->np; i++) {
-        struct para *p = d->p[i];
-        if (i && !same_cell(d->p[i - 1], p)) memset(n, 0, sizeof(n));
-        if (!p->a.list) {
-            memset(n, 0, sizeof(n));
-            continue;
-        }
-        int l = MIN(p->a.level, 8);
-        for (int k = l + 1; k < 10; k++) n[k] = 0;
-        if (p->a.list == LS_NUMBER) p->num = ++n[l];
-        else n[l] = 0;
+// ---- what stays together --------------------------------------------------------------------------------------
+static float gap_above(const struct rdoc *d, int i) {  // between a paragraph or table and what is above it
+    const struct para *p = d->p[i], *b = i ? d->p[i - 1] : NULL;
+    if (d->office) {
+        float up = b && !b->a.tbl ? b->a.after : 0, dn = p->a.tbl ? 0 : p->a.before;
+        return d->larger ? MAX(up, dn) : up + dn;
     }
+    if (!b) return 0;
+    if (p->a.tbl) return b->a.tbl ? 6 : MAX(4, b->a.after - 2);
+    bool tight = !d->step && b->a.list && p->a.list;
+    float s = (b->a.tbl ? 8 : tight ? MIN(b->a.after, 3) : b->a.after) + (tight ? 0 : p->a.before);
+    return b->a.style == S_CODE && p->a.style != S_CODE ? s + 8 : s;
+}
+
+static float start_lines(const struct para *p) {  // the lines that begin a paragraph on a page
+    int n = p->a.keep & KP_LINES ? p->nl : p->a.keep & KP_LONE ? 1 : p->nl <= 3 ? p->nl : 2;
+    float h = 0;
+    for (int k = 0; k < n && k < p->nl; k++) h += p->l[k].h;
+    return h;
+}
+
+static float row_need(struct rdoc *d, int i, float width) {  // height of the first row of a table
+    const struct pattr *a = &d->p[i]->a;
+    const struct rtable *t = rd_table(d, a->tbl);
+    float most = 0, sum = 0;
+    if (!t) return 30;
+    for (int k = 0; k < t->ncol; k++) sum += t->w[k];
+    float q = sum > d->pw - 12 ? width / sum : 1;
+    for (int e = i; e < d->np && d->p[e]->a.tbl == a->tbl && d->p[e]->a.row == a->row;) {
+        int from = e, col = d->p[e]->a.col, end = MIN(t->ncol, col + MAX(1, d->p[e]->a.span));
+        float w = 0, h = 2 * t->pad;
+        for (int k = col; k < end; k++) w += t->w[k] * q;
+        for (; e < d->np && d->p[e]->a.tbl == a->tbl && d->p[e]->a.row == a->row && d->p[e]->a.col == col; e++) {
+            lay(d, d->p[e], MAX(MAX(w, 3) - 2 * t->side, 6));
+            for (int k = 0; k < d->p[e]->nl; k++) h += d->p[e]->l[k].h;
+            h += cell_gap(d, e, from);
+        }
+        most = MAX(MAX(most, h), d->p[from]->a.high / 2.0f);
+    }
+    return MAX(most, t->minh);
+}
+
+// the room that the beginning of a paragraph or table needs to stand on a page, with what must follow it there
+static float start_need(struct rdoc *d, int i, float w, int depth) {
+    struct para *p = d->p[i];
+    if (p->a.tbl) return row_need(d, i, w);
+    lay(d, p, w);
+    bool next = (p->a.keep & KP_NEXT || d->st[p->a.style].outline || p->a.style == S_TITLE) && i + 1 < d->np &&
+        !d->p[i + 1]->a.page_break && depth < 12;
+    float h = edge_room(d, i, EDGE_TOP);
+    if (!next) return h + start_lines(p);
+    for (int k = 0; k < p->nl; k++) h += p->l[k].h;
+    return h + edge_room(d, i, EDGE_BOTTOM) + gap_above(d, i + 1) + start_need(d, i + 1, w, depth + 1);
+}
+
+static int lines_here(
+    const struct rdoc *d, const struct para *p, int from, float y, float down) {  // how many go on the page of y
+    if (d->ph <= 0) return p->nl - from;
+    int g = rd_page_of(d, y), n = 0, all = p->nl - from;
+    float end = g * (d->ph + d->gap) + d->ph - d->mb + 0.05f, h = y;
+    for (; n < all; n++) {
+        h += p->l[from + n].h;
+        if (h + (n == all - 1 ? down : 0) > end) break;
+    }
+    if (n == all) return n;
+    bool top = y <= page_top(d, g) + 0.05f;
+    if (!(p->a.keep & KP_LONE)) {  // not one alone
+        if (all - n == 1 && n > (from ? 1 : 2)) n--;
+        if (!from && n == 1 && !top) n = 0;
+    }
+    return top ? MAX(n, 1) : n;
 }
 
 void rd_layout(struct rdoc *d) {
     if (!d->stale) return;
     d->stale = false;
     d->ncell = 0;
-    float w = d->pw - d->ml - d->mr, y = d->mt;
-    number(d);
+    float w = d->pw - d->ml - d->mr, y = d->mt, page = d->ph - d->mt - d->mb;
+    rd_number(d);
     for (int i = 0; i < d->np;) {
-        struct para *p = d->p[i], *b = i ? d->p[i - 1] : NULL;
+        struct para *p = d->p[i];
+        bool fresh = p->a.page_break && i && d->ph > 0;
+        float s = gap_above(d, i), h = 0;
+        if (fresh) y = page_top(d, rd_page_of(d, y) + 1), s = d->office ? p->a.before : 0;
         if (p->a.tbl) {
-            y += b && !b->a.tbl ? MAX(4, b->a.after - 2) : b ? 6 : 0;
+            y += fresh ? 0 : s;
             i = table_rows(d, i, &y, w);
             continue;
         }
         lay(d, p, w);
-        float h = 0;
         for (int k = 0; k < p->nl; k++) h += p->l[k].h;
         p->x = d->ml;
         p->h = h;
-        bool tight = !d->step && b && b->a.list && p->a.list;
-        float s = b ? (b->a.tbl ? 8 : tight ? MIN(b->a.after, 3) : b->a.after) + (tight ? 0 : p->a.before) : 0;
-        if (b && b->a.style == S_CODE && p->a.style != S_CODE) s += 8;
-        if (p->a.page_break && b && d->ph > 0) {
-            y = page_top(d, rd_page_of(d, y) + 1);
-            s = 0;
-        } else {
-            float need = p->nl ? p->l[0].h : 0;
-            if (d->st[p->a.style].outline || p->a.style == S_TITLE) {
-                need = h;
-                if (i + 1 < d->np) {
-                    struct para *q = d->p[i + 1];
-                    if (!q->a.tbl) {
-                        lay(d, q, w);
-                        need += p->a.after + q->a.before + q->l[0].h * MIN(2, q->nl);
-                    } else need += 30;
-                }
-            }
-            float at = y + s;
-            bool top = room_for(d, &at, need);
-            if (!top || !b) y = at;
-            else y = at;
+        float up = edge_room(d, i, EDGE_TOP), down = edge_room(d, i, EDGE_BOTTOM);
+        y += s;
+        if (!fresh && d->ph > 0) {
+            float need = start_need(d, i, w, 0);
+            room_for(d, &y, need <= page ? need : up + start_lines(p));
         }
+        y += up + (p->a.rule ? 4 : 0);
         p->y = y;
-        if (p->a.rule) y += 4;
-        for (int k = 0; k < p->nl; k++) {
-            room_for(d, &y, p->l[k].h);
-            if (!k) p->y = y;
-            p->l[k].y = y;
-            y += p->l[k].h;
+        for (int k = 0; k < p->nl;) {
+            int fit = lines_here(d, p, k, y, down);
+            for (; fit > 0; fit--) p->l[k].y = y, y += p->l[k++].h;
+            if (k < p->nl) y = page_top(d, rd_page_of(d, y) + 1);
         }
+        p->y = p->nl ? p->l[0].y : y;
+        y += down;
         i++;
     }
     d->height = d->ph > 0 ? 0 : y + d->mb;
@@ -881,18 +1252,20 @@ static struct rpos next_pos(const struct rdoc *d, struct rpos q) {
     if (q.i < p->n) {
         u32 c;
         q.i += MAX(1, utf8_get(p->s + q.i, &c));
-    } else if (q.p + 1 < d->np) {
-        q.p++;
-        q.i = 0;
+    } else {
+        int k = q.p + 1;
+        while (k < d->np && hidden(d->p[k])) k++;
+        if (k < d->np) q = (struct rpos){ k, 0 };
     }
     return q;
 }
 
 static struct rpos prev_pos(const struct rdoc *d, struct rpos q) {
     if (q.i > 0) q.i = utf8_prev(d->p[q.p]->s, q.i);
-    else if (q.p) {
-        q.p--;
-        q.i = d->p[q.p]->n;
+    else {
+        int k = q.p - 1;
+        while (k > 0 && hidden(d->p[k])) k--;
+        if (k >= 0) q = (struct rpos){ k, d->p[k]->n };
     }
     return q;
 }
@@ -938,8 +1311,9 @@ struct rect rd_caret(struct rdoc *d) {
     struct cattr a = rd_at(d, d->c);
     if (d->typing) a = d->type;
     float x = p->x + x_of(d, p, l, d->c.i), z = a.size / 2.0f;
-    int f = rd_face(d, &a);
-    float as = font_asc(f, z), h = line_h(f, z);
+    float as, h;
+    rise(d, &a, z, &as, &h);
+    h += as;
     if (a.pic) {
         as = l->asc;
         h = l->h;
@@ -975,7 +1349,7 @@ static int hit_line(const struct rdoc *d, const struct para *p, const struct rli
 
 struct rpos rd_hit(struct rdoc *d, float x, float y) {
     rd_layout(d);
-    int from = 0, to = d->np;
+    int from = 0, to = d->np, on = -1;
     for (int k = 0; k < d->ncell; k++)
         if (y >= d->cell[k].r.y && y < d->cell[k].r.y + d->cell[k].r.h) {
             float dx = x < d->cell[k].r.x             ? d->cell[k].r.x - x
@@ -987,8 +1361,19 @@ struct rpos rd_hit(struct rdoc *d, float x, float y) {
                 best = dx;
                 from = d->cell[k].p0;
                 to = d->cell[k].p1;
+                on = k;
             }
         }
+    if (on >= 0) y -= d->cell[on].dy;
+    while (to < d->np + 1 && from > 0 && on >= 0 && hidden(d->p[from])) {  // the cell that it belongs to
+        const struct pattr *a = &d->p[from]->a;
+        int k = from - 1;
+        while (k >= 0 && d->p[k]->a.tbl == a->tbl && (d->p[k]->a.row == a->row || d->p[k]->a.col != a->col)) k--;
+        if (k < 0 || d->p[k]->a.tbl != a->tbl) break;
+        to = k + 1;
+        while (k > 0 && same_cell(d->p[k - 1], d->p[k])) k--;
+        from = k;
+    }
     struct rpos q = { from, 0 };
     float best = 1e9f;
     bool cell = to != d->np || from;
@@ -1037,7 +1422,7 @@ static void vertical(struct rdoc *d, int dir, float dist, bool keep_) {
             float best = 1e9f;
             for (int m = 0; m < d->np; m++) {
                 struct para *o = d->p[m];
-                if (!o->nl || m == d->c.p) continue;
+                if (!o->nl || m == d->c.p || hidden(o)) continue;
                 struct rline *e = &o->l[dir < 0 ? o->nl - 1 : 0];
                 float v = dir < 0 ? y - (e->y + e->h) : e->y - y;
                 if (v < -0.5f) continue;
@@ -1201,6 +1586,7 @@ static void enter(struct rdoc *d, bool shift) {
         struct para *v[2] = { rp_new(d, o->a.style), rp_copy(o) };
         v[0]->a = o->a;
         v[1]->a.page_break = 0;
+        v[1]->a.start = 0;
         v[0]->r[0].a = run_at(o, 0);
         int c = d->c.p;
         put_paras(d, c, 1, v, 2);
@@ -1214,6 +1600,7 @@ static void enter(struct rdoc *d, bool shift) {
     cut_text(v[0], d->c.i, o->n);
     cut_text(v[1], 0, d->c.i);
     v[1]->a.page_break = 0;
+    v[1]->a.start = 0;
     v[1]->a.checked = 0;
     v[1]->a.rule = 0;
     int nx = d->st[o->a.style].next;
@@ -1221,7 +1608,7 @@ static void enter(struct rdoc *d, bool shift) {
         struct pattr k = o->a;
         v[1]->a = d->st[nx].p;
         v[1]->a.style = nx;
-        in_cell(v[1], &k);
+        rp_cell(v[1], &k);
         a = d->st[nx].c;
     }
     if (!v[1]->n) v[1]->r[0].a = a;
@@ -1245,7 +1632,7 @@ static void erase(struct rdoc *d, int dir, bool word) {
     if (dir < 0 && !d->c.i) {
         if (p->a.list || p->a.left > 0 || p->a.first > 0) {
             struct para *q = rp_copy(p);
-            if (q->a.list) q->a.list = q->a.level = 0;
+            if (q->a.list) q->a.list = q->a.level = q->a.mark = q->a.lst = q->a.start = 0;
             else q->a.left = q->a.first = 0;
             put_paras(d, d->c.p, 1, &q, 1);
             return;
@@ -1392,26 +1779,38 @@ static void paras_in(struct rdoc *d, struct para *p, int from, int to, void *x) 
         p->a = n->p;
         p->a.style = k->v.style;
         p->a.align = al;
-        in_cell(p, &was);
+        rp_cell(p, &was);
         p->a.page_break = was.page_break;
         tidy(p);
     }
     if (k->what & RP_ALIGN) p->a.align = k->v.align;
     if (k->what & RP_LIST) {
         p->a.list = k->v.list;
+        p->a.mark = p->a.list ? k->v.mark : 0;
+        p->a.lst = p->a.list == LS_NUMBER ? k->v.lst : 0;
+        p->a.start = 0;
+        if (p->a.hang > 0) p->a.left = 0, p->a.hang = 0;
         if (!p->a.list) p->a.level = 0;
     }
-    if (k->what & RP_LINE) p->a.line = k->v.line;
+    if (k->what & RP_LINE) p->a.line = k->v.line, p->a.fix = 0;
+    if (k->what & RP_FIX) p->a.fix = k->v.fix;
+    if (k->what & RP_KEEP) p->a.keep = k->v.keep;
+    if (k->what & RP_EDGE)
+        p->a.edge = k->v.edge, p->a.ecol = k->v.ecol, p->a.ewide = k->v.ewide, p->a.eroom = k->v.eroom;
+    if (k->what & RP_RIGHT) p->a.right = k->v.right;
+    if (k->what & RP_LEFT) p->a.left = k->v.left;
     if (k->what & RP_BEFORE) p->a.before = MAX(0, k->v.before);
     if (k->what & RP_AFTER) p->a.after = MAX(0, k->v.after);
     if (k->what & RP_BREAK) p->a.page_break = k->v.page_break;
     if (k->what & RP_SHADE) p->a.shade = k->v.shade;
     if (k->what & RP_CHECK) p->a.checked = k->v.checked;
     if (k->what & RP_FIRST) p->a.first = k->v.first;
+    if (k->what & RP_TABS) memcpy(p->a.tab, k->v.tab, sizeof(p->a.tab));
     if (k->what & RP_INDENT) {
         if (p->a.list) {
             int was = p->a.level;
             p->a.level = CLAMP(was + (k->v.left > 0 ? 1 : -1), 0, 8);
+            if (p->a.hang > 0) p->a.left = MAX(p->a.hang, p->a.left + (p->a.level - was) * p->a.hang);
             if (d->lsize[was] && d->lsize[p->a.level])
                 for (int i = 0; i < p->nr; i++)
                     if (p->r[i].a.size == d->lsize[was]) p->r[i].a.size = d->lsize[p->a.level];
@@ -1423,6 +1822,18 @@ static void paras_in(struct rdoc *d, struct para *p, int from, int to, void *x) 
 
 void rd_paras(struct rdoc *d, int what, struct pattr v) {
     struct paras k = { what, v };
+    if (what & RP_LIST && v.list == LS_NUMBER && !v.lst && !v.mark) {  // goes on with the list next to it
+        struct rpos f, t;
+        range(d, &f, &t);
+        for (int i = 0; i < 2; i++) {
+            int n = i ? t.p + 1 : f.p - 1;
+            const struct para *q = n >= 0 && n < d->np ? d->p[n] : NULL;
+            if (!q || q->a.list != LS_NUMBER || !same_cell(q, d->p[f.p]) || q->mw > 0) continue;
+            k.v.lst = q->a.lst;
+            k.v.mark = q->a.level == d->p[f.p]->a.level ? q->a.mark : 0;
+            break;
+        }
+    }
     rd_group(d);
     bool t = d->typing;
     each_para(d, paras_in, &k);
@@ -1446,6 +1857,12 @@ void rd_style_from_here(struct rdoc *d) {
         .before = k.before,
         .after = k.after,
         .line = k.line,
+        .fix = k.fix,
+        .keep = k.keep,
+        .edge = k.edge,
+        .ewide = k.ewide,
+        .eroom = k.eroom,
+        .ecol = k.ecol,
         .shade = k.tbl ? old.p.shade : k.shade };
     rd_group(d);
     for (int i = 0; i < d->np; i++)
@@ -1463,9 +1880,12 @@ void rd_style_from_here(struct rdoc *d) {
             p->a.style = s;
             p->a.list = was.list;
             p->a.level = was.level;
+            p->a.mark = was.mark;
+            p->a.lst = was.lst;
+            p->a.start = was.start;
             p->a.checked = was.checked;
             p->a.page_break = was.page_break;
-            in_cell(p, &was);
+            rp_cell(p, &was);
             tidy(p);
             put_paras(d, i, 1, &p, 1);
         }
@@ -1505,6 +1925,8 @@ static struct para *adopt(struct rdoc *to, const struct rdoc *from, const struct
         if (a->pic) {
             struct rpic *k = pic_of(from, *a);
             a->pic = k ? rd_pic(to, k->data, k->n, k->ext, k->w, k->h) : 0;
+            if (a->pic && k->alt) to->pic[a->pic - 1].alt = strdup(k->alt);
+            if (a->pic && k->src) to->pic[a->pic - 1].src = strdup(k->src);
         }
     }
     if (p->a.style >= to->nst) p->a.style = 0;
@@ -1563,7 +1985,7 @@ static void paste(struct rdoc *d, bool plain) {
     for (int i = 0; i < clip->np; i++) {
         struct para *p = adopt(d, clip, clip->p[i]);
         if (cell) {
-            in_cell(p, &o->a);
+            rp_cell(p, &o->a);
         } else if (p->a.tbl) {
             if (p->a.tbl != was) {
                 was = p->a.tbl;
@@ -1645,7 +2067,7 @@ void rd_insert_rule(struct rdoc *d) {
     rd_group(d);
     if (rd_some(d)) rd_delete(d);
     struct para *p = rp_new(d, 0);
-    in_cell(p, &d->p[d->c.p]->a);
+    rp_cell(p, &d->p[d->c.p]->a);
     p->a.rule = 1;
     whole(d, p, true);
     if (d->p[d->c.p]->a.rule && d->c.p + 1 < d->np) go(d, (struct rpos){ d->c.p + 1, 0 }, false);
@@ -1724,12 +2146,15 @@ struct slot {
     int n, span;
     bool vjoin;
     color shade;
+    u16 high;
+    u8 va;
 };
 
 struct tgrid {
     struct slot *s;
     int rows, cols;
     u32 id;
+    u8 brk;  // the table begins on a new page
 };
 
 #define SLOT(G, R_, C_) (&(G)->s[(R_) * (G)->cols + (C_)])
@@ -1773,7 +2198,7 @@ static void grid_fill(struct rdoc *d, struct tgrid *g) {  // spans end before th
 
 // copies the paragraphs; rows are counted anew
 static struct tgrid grid_read(struct rdoc *d, struct para *const *p, int n, int cols) {
-    struct tgrid g = { .cols = CLAMP(cols, 1, 32), .id = n ? p[0]->a.tbl : 0 };
+    struct tgrid g = { .cols = CLAMP(cols, 1, 32), .id = n ? p[0]->a.tbl : 0, .brk = n ? p[0]->a.page_break : 0 };
     int last = -1;
     for (int i = 0; i < n; i++) {
         if (p[i]->a.row != last) {
@@ -1794,6 +2219,7 @@ static struct tgrid grid_read(struct rdoc *d, struct para *const *p, int n, int 
             s->span = MAX(1, p[i]->a.span);
             s->vjoin = p[i]->a.vjoin;
             s->shade = p[i]->a.shade;
+            s->high = p[i]->a.high, s->va = p[i]->a.va;
         }
         slot_add(s, rp_copy(p[i]));
     }
@@ -1805,7 +2231,9 @@ static struct para **grid_write(struct rdoc *d, struct tgrid *g, int *n) {  // f
     grid_fill(d, g);
     struct para **v = NULL;
     int k = 0;
-    for (int r = 0; r < g->rows; r++)
+    for (int r = 0; r < g->rows; r++) {
+        u16 high = 0;
+        for (int c = 0; c < g->cols; c++) high = MAX(high, SLOT(g, r, c)->high);
         for (int c = 0; c < g->cols; c++) {
             struct slot *s = SLOT(g, r, c);
             if (s->vjoin && (!r || SLOT(g, r - 1, c)->span != s->span)) s->vjoin = false;
@@ -1818,6 +2246,7 @@ static struct para **grid_write(struct rdoc *d, struct tgrid *g, int *n) {  // f
                 a->span = s->span;
                 a->vjoin = s->vjoin;
                 a->shade = s->shade;
+                a->high = high, a->va = s->va;
                 a->page_break = 0;
                 a->head = s->p[0]->a.head;
                 stale(s->p[i]);
@@ -1827,7 +2256,9 @@ static struct para **grid_write(struct rdoc *d, struct tgrid *g, int *n) {  // f
             s->p = NULL;
             s->n = 0;
         }
+    }
     free(g->s);
+    if (k) v[0]->a.page_break = g->brk;
     *n = k;
     return v;
 }
@@ -1883,6 +2314,65 @@ static void tables_tidy(struct rdoc *d) {  // after reading a file and for the c
     d->stale = true;
 }
 
+static void wants(
+    const struct rdoc *d, const struct para *p, float *least, float *most) {  // the longest word, the longest line
+    float in = p->a.list ? indent(d, p) : MAX(p->a.left + MAX(p->a.first, 0), 0), word = 0, line = 0;
+    int at = 0;
+    for (int r = 0; r < p->nr; at += p->r[r++].n) {
+        const struct cattr *a = &p->r[r].a;
+        int face = rd_face(d, a), end = at + p->r[r].n;
+        float z = size_of(a), h;
+        for (int i = at, e; i < end; i = e) {
+            char c = p->s[i];
+            e = i + 1;
+            if (c == '\v') word = line = 0;
+            else if (c == ' ' || c == '\t') word = 0, line += c == '\t' ? 4 * z : text_wn(face, z, " ", 1);
+            else {
+                while (e < end && !strchr(" \t\v", p->s[e])) e++;
+                float w = a->pic ? pic_width(d, *a, 1e6f, &h) : text_wn(face, z, p->s + i, e - i);
+                word += w, line += w;
+            }
+            *least = MAX(*least, word + in), *most = MAX(*most, line + in);
+        }
+    }
+}
+
+void rd_fit(struct rdoc *d, u32 id) {
+    struct rtable *t = rd_table(d, id);
+    if (!t || t->ncol < 1) return;
+    float lo[32] = { 0 }, hi[32] = { 0 }, room = d->pw - d->ml - d->mr, a = 0, b = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < d->np; i++) {
+            const struct para *p = d->p[i];
+            int c = p->a.col, span = CLAMP(p->a.span, 1, t->ncol - c);
+            if (p->a.tbl != id || c >= t->ncol || (span > 1) != pass || p->a.vjoin) continue;
+            float l = 0, h = 0;
+            wants(d, p, &l, &h);
+            l += 2 * t->side + 1, h += 2 * t->side + 1;
+            for (int k = c; k < c + span; k++) l -= pass ? lo[k] : 0, h -= pass ? hi[k] : 0;
+            for (int k = c; k < c + span; k++)
+                if (pass) lo[k] += MAX(l, 0) / span, hi[k] += MAX(h, 0) / span;
+                else lo[k] = MAX(lo[k], l), hi[k] = MAX(hi[k], h);
+        }
+    for (int k = 0; k < t->ncol; k++)
+        lo[k] = MAX(lo[k], 2 * t->side + 8), hi[k] = MAX(hi[k], lo[k]), a += lo[k], b += hi[k];
+    bool done[32] = { 0 };
+    for (bool more = b > room && a < room; more;) {  // narrow columns get all they want, the others share the rest
+        int left = 0;
+        for (int k = 0; k < t->ncol; k++) left += !done[k];
+        more = false;
+        for (int k = 0; k < t->ncol && left; k++)
+            if (!done[k] && hi[k] <= room / left && a - lo[k] <= room - hi[k])
+                done[k] = more = true, room -= hi[k], a -= lo[k], b -= hi[k], left--;
+    }
+    for (int k = 0; k < t->ncol; k++)
+        t->w[k] = clampf(b <= room || done[k] ? hi[k]
+                : a >= room                   ? lo[k] * room / a
+                                              : lo[k] + (hi[k] - lo[k]) * (room - a) / MAX(b - a, .01f),
+            3, 1500);
+    d->stale = true;
+}
+
 void rd_table_do(struct rdoc *d, int what, color shade_) {
     struct para *o = d->p[d->c.p];
     u32 id = o->a.tbl;
@@ -1926,6 +2416,7 @@ void rd_table_do(struct rdoc *d, int what, color shade_) {
             struct para *p = slot_empty(d, q->p[0]);
             s->span = q->span;
             s->shade = q->shade;
+            s->high = q->high, s->va = q->va;
             if (what == RT_ROW_BELOW && p->a.head) {
                 p->a.head = 0;
                 s->shade = 0;
@@ -1962,6 +2453,7 @@ void rd_table_do(struct rdoc *d, int what, color shade_) {
                         z->span = 1;
                         z->shade = q.shade;
                         z->vjoin = q.vjoin;
+                        z->high = q.high, z->va = q.va;
                         slot_add(z, slot_empty(d, q.p[0]));
                     }
                 }
@@ -2036,11 +2528,17 @@ void rd_table_do(struct rdoc *d, int what, color shade_) {
     } else {
         bool on = o->a.head;
         if (what == RT_LINES) t->lines = !t->lines;
+        if (what == RT_FIT) rd_fit(d, id);
+        if (what >= RT_LEFT && what <= RT_RIGHT)
+            t->at = what == RT_LEFT ? A_LEFT : what == RT_CENTER ? A_CENTER : A_RIGHT, t->left = 0;
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < g.cols; c++) {
                 struct slot *s = SLOT(&g, r, c);
                 if (!s->n) continue;
-                if (what == RT_SHADE && r >= row && r <= row2 && c >= col && c <= col2) s->shade = shade_;
+                bool chosen = r >= row && r <= row2 && c >= col && c <= col2;
+                if (what == RT_SHADE && chosen) s->shade = shade_;
+                if (what >= RT_TOP && what <= RT_BOTTOM && chosen)
+                    s->va = what == RT_MIDDLE ? VC_MIDDLE : what == RT_BOTTOM ? VC_BOTTOM : VC_TOP;
                 if (what == RT_HEAD && !r) {
                     s->shade = on ? 0 : RGB(0xEEF1F6);
                     for (int i = 0; i < s->n; i++) {
@@ -2069,11 +2567,11 @@ static bool table_tab(struct rdoc *d, bool back) {
     if (!o->a.tbl) return false;
     int i = d->c.p;
     if (back) {
-        while (i > 0 && same_cell(d->p[i], o)) i--;
+        while (i > 0 && (same_cell(d->p[i], o) || (hidden(d->p[i]) && d->p[i]->a.tbl == o->a.tbl))) i--;
         if (d->p[i]->a.tbl != o->a.tbl) return true;
         while (i > 0 && same_cell(d->p[i - 1], d->p[i])) i--;
     } else {
-        while (i < d->np && same_cell(d->p[i], o)) i++;
+        while (i < d->np && (same_cell(d->p[i], o) || (hidden(d->p[i]) && d->p[i]->a.tbl == o->a.tbl))) i++;
         if (i >= d->np || d->p[i]->a.tbl != o->a.tbl) {
             rd_table_do(d, RT_ROW_BELOW, 0);
             for (i = d->c.p; i > 0 && d->p[i - 1]->a.tbl == o->a.tbl && d->p[i - 1]->a.row == d->p[d->c.p]->a.row;
@@ -2207,33 +2705,147 @@ const char *rd_link_at(struct rdoc *d, struct rpos q) {
 }
 
 // ---- drawing ------------------------------------------------------------------------------------
-static void marker(const struct para *p, char *o) {
-    static const char *const B[] = { "•", "◦", "▪" };
-    if (p->a.list == LS_BULLET) {
-        strcpy(o, B[p->a.level % 3]);
-        return;
-    }
-    int n = p->num, k = p->a.level % 3;
-    if (k == 1) {
-        char t[8];
-        int m = 0;
-        for (int v = n; v > 0 && m < 7; v = (v - 1) / 26) t[m++] = 'a' + (v - 1) % 26;
-        for (int i = 0; i < m; i++) o[i] = t[m - 1 - i];
-        strcpy(o + m, ".");
-    } else if (k == 2 && n < 4000) {
-        static const struct {
-            int v;
-            const char *s;
-        } M[] = { { 1000, "m" }, { 900, "cm" }, { 500, "d" }, { 400, "cd" }, { 100, "c" }, { 90, "xc" }, { 50, "l" },
-            { 40, "xl" }, { 10, "x" }, { 9, "ix" }, { 5, "v" }, { 4, "iv" }, { 1, "i" } };
-        *o = 0;
-        for (int i = 0; i < LEN(M); i++)
-            while (n >= M[i].v) {
-                strcat(o, M[i].s);
-                n -= M[i].v;
+static void tab_draw(
+    struct canvas *c, const struct rdoc *d, const struct seg *q, float sx, float base, float px, float z, color col) {
+    int face = rd_face(d, &q->at);
+    float s = size_of(&q->at), thick = MAX(s * z * 0.06f, 0.6f);
+    if (q->at.fl & C_UNDER || q->lead == TL_LINE) fill(c, R(sx, base + s * z * 0.11f, q->w * z, thick), col);
+    if (q->lead != TL_DOTS && q->lead != TL_DASHES) return;
+    char t[400];
+    const char *one = q->lead == TL_DOTS ? "." : "-";
+    float step = MAX(text_wn(face, s, one, 1), 0.5f),
+          a = ceilf((q->x + step * 0.6f) / step) * step;  // they stand below each other in all lines
+    int n = CLAMP((int)floorf((q->x + q->w - step * 0.6f - a) / step), 0, (int)sizeof(t));
+    memset(t, *one, n);
+    if (n) text_n(c, face, s * z, px + a * z, base - font_asc(face, s * z), t, n, col);
+}
+
+static void edges_draw(struct canvas *c, struct rdoc *d, int i, int k, float px, float y, float z,
+    color ink) {  // the lines around line k of a paragraph
+    const struct para *p = d->p[i];
+    const struct pattr *a = &p->a;
+    const struct rline *l = &p->l[k];
+    float w = a->ewide / 4.0f, e = a->eroom,
+          in = MIN(indent(d, p) - (a->list ? hang_of(d, p) : 0), indent(d, p) + (a->list ? 0 : a->first));
+    float x0 = in - (a->edge & EDGE_LEFT ? e + w : 0), x1 = p->lw - a->right + (a->edge & EDGE_RIGHT ? e + w : 0);
+    float up = !k ? edge_room(d, i, EDGE_TOP) : 0, dn = k == p->nl - 1 ? edge_room(d, i, EDGE_BOTTOM) : 0;
+    color col = a->ecol ? a->ecol : ink;
+    float gap = 0;  // the sides go on to the next paragraph with the same lines
+    if (k == p->nl - 1 && !dn && i + 1 < d->np && same_edge(d, i, i + 1) && d->p[i + 1]->nl &&
+        d->p[i + 1]->l[0].y > l->y)
+        gap = MIN(d->p[i + 1]->l[0].y - l->y - l->h, 60);
+    float y0 = l->y - up, h = l->h + up + dn + MAX(gap, 0), thin = MAX(w * z, 0.6f);
+    if (up > 0) fill(c, R(px + x0 * z, y + y0 * z, (x1 - x0) * z, thin), col);
+    if (dn > 0) fill(c, R(px + x0 * z, y + (l->y + l->h + dn) * z - thin, (x1 - x0) * z, thin), col);
+    if (a->edge & EDGE_LEFT) fill(c, R(px + x0 * z, y + y0 * z, thin, h * z), col);
+    if (a->edge & EDGE_RIGHT) fill(c, R(px + x1 * z - thin, y + y0 * z, thin, h * z), col);
+}
+
+static void para_draw(struct canvas *c, struct rdoc *d, int i, float x, float y, float z, float from, float to,
+    color ink, bool sel, struct rpos f, struct rpos t) {
+    struct para *p = d->p[i];
+    if (!p->nl) return;
+    float bottom = p->l[p->nl - 1].y + p->l[p->nl - 1].h;
+    if (p->l[0].y > to + 40 || bottom < from - 40) return;
+    float px = x + p->x * z;
+    for (int k = 0; k < p->nl; k++) {
+        struct rline *l = &p->l[k];
+        if (l->y > to || l->y + l->h < from) continue;
+        float ly = y + l->y * z, lh = l->h * z, base = ly + l->asc * z;
+        if (p->a.edge && !(p->a.tbl && d->only_table)) edges_draw(c, d, i, k, px, y, z, ink);
+        if (p->a.shade && !p->a.tbl && d->office) {
+            float e = p->a.edge & (EDGE_LEFT | EDGE_RIGHT) ? p->a.eroom : 0,
+                  in = MIN(indent(d, p) - (p->a.list ? hang_of(d, p) : 0), indent(d, p) + (p->a.list ? 0 : p->a.first));
+            float up = k               ? 0
+                : p->a.edge & EDGE_TOP ? p->a.eroom
+                                       : 0,
+                  dn = k == p->nl - 1 && p->a.edge & EDGE_BOTTOM ? p->a.eroom : 0;
+            fill(c, R(px + (in - e) * z, ly - up * z, (p->lw - in - p->a.right + 2 * e) * z, lh + (up + dn) * z),
+                p->a.shade);
+        } else if (p->a.shade && !p->a.tbl) {
+            float up = !k && !(i && d->p[i - 1]->a.shade == p->a.shade && !d->p[i - 1]->a.tbl) ? 4 : 0,
+                  dn = k == p->nl - 1 && !(i + 1 < d->np && d->p[i + 1]->a.shade == p->a.shade && !d->p[i + 1]->a.tbl)
+                ? 4
+                : 0;
+            fill(c,
+                R(px + (indent(d, p) - 8) * z, ly - up * z, (p->lw - indent(d, p) - p->a.right + 16) * z,
+                    lh + (up + dn) * z),
+                p->a.shade);
+        }
+        if (p->a.rule) {
+            line(c, px, ly + lh / 2, px + p->lw * z, ly + lh / 2, 1 * z, alpha(ink, 0.35f));
+            if (sel && i >= f.p && i <= t.p) fill(c, R(px, ly, p->lw * z, lh), alpha(T.accent, 0.25f));
+            continue;
+        }
+        int n;
+        struct seg *s = segments(d, p, l, &n);
+        for (int g = 0; g < n; g++)
+            if (s[g].at.hi) fill(c, R(px + s[g].x * z, ly, s[g].w * z, lh), s[g].at.hi);
+        if (sel && i >= f.p && i <= t.p) {
+            int a = i == f.p ? MAX(f.i, l->a) : l->a, b = i == t.p ? MIN(t.i, l->b) : l->b;
+            bool more = i < t.p && k == p->nl - 1;
+            if (a < b || (more && a <= l->b)) {
+                float x0 = x_of(d, p, l, a), x1 = x_of(d, p, l, b) + (more ? 4 : 0);
+                fill(c, R(px + x0 * z, ly, (x1 - x0) * z, lh), alpha(T.accent, 0.3f));
             }
-        strcat(o, ".");
-    } else sprintf(o, "%d.", n);
+            s = segments(d, p, l, &n);
+        }
+        if (!k && p->a.list) {
+            struct cattr a = p->r[0].a;  // the mark stands where the text of the level above begins
+            float q = a.size / 2.0f, mx = l->x - p->wide - (p->mw > 0 ? p->mw : hang_of(d, p));
+            if (p->a.list == LS_CHECK) {
+                float e = q * 0.95f * z;
+                struct rect b = R(px + MIN(mx, l->x - q * 1.2f) * z, base - e * 0.88f, e, e);
+                if (p->a.checked) {
+                    round_fill(c, b, e * 0.2f, RGB(0x2F6FED));
+                    icon(c, "check", inset(b, e * 0.1f), RGB(0xFFFFFF));
+                } else round_line(c, b, e * 0.2f, MAX(1, z), alpha(ink, 0.6f));
+            } else {
+                const char *m = p->mark;
+                int face = p->a.list == LS_BULLET
+                    ? F_REG
+                    : rd_face(d,
+                          p->mw > 0 || (d->st[p->a.style].outline && !p->a.tbl) ? &a
+                                                                                : &(struct cattr){ .font = a.font });
+                if (d->mark) a.col = d->mark;
+                text(c, face, q * z, px + mx * z, base - font_asc(face, q * z), m, a.col ? a.col : ink);
+            }
+        }
+        for (int g = 0; g < n; g++) {
+            struct seg *q = &s[g];
+            float sx = px + q->x * z;
+            if (p->s[q->a] == '\v') continue;
+            if (p->s[q->a] == '\t') {
+                if (q->w > 1 && (q->lead || q->at.fl & C_UNDER))
+                    tab_draw(c, d, q, sx, base, px, z, q->at.col ? q->at.col : ink);
+                continue;
+            }
+            if (q->at.pic) {
+                struct rpic *m = pic_of(d, q->at);
+                float h;
+                pic_width(d, q->at, p->lw - indent(d, p) - p->a.right, &h);
+                if (m) pm_draw(c, m->data, m->n, R(sx, base - h * z, q->w * z, h * z), NULL, 1);
+                continue;
+            }
+            int face = rd_face(d, &q->at);
+            float e = size_of(&q->at) * z,
+                  by = base -
+                (q->at.fl & C_SUPER        ? q->at.size / 2.0f * z * 0.34f
+                        : q->at.fl & C_SUB ? -q->at.size / 2.0f * z * 0.13f
+                                           : 0);
+            color col = q->at.col ? q->at.col : ink;
+            int m = q->b - q->a;
+            text_n(c, face, e, sx, by - font_asc(face, e), p->s + q->a, m, col);
+            float w = q->w * z;
+            if (g == n - 1 && l->gap == 0) {
+                int b = q->b;
+                while (b > q->a && p->s[b - 1] == ' ') b--;
+                if (b < q->b && k < p->nl - 1) w = text_wn(face, e, p->s + q->a, b - q->a);
+            }
+            if (q->at.fl & C_UNDER) fill(c, R(sx, by + e * 0.11f, w, MAX(e * 0.06f, 0.6f)), col);
+            if (q->at.fl & C_STRIKE) fill(c, R(sx, by - e * 0.30f, w, MAX(e * 0.06f, 0.6f)), col);
+        }
+    }
 }
 
 void rd_draw(struct canvas *c, struct rdoc *d, float x, float y, float z, float from, float to, bool marks) {
@@ -2241,7 +2853,7 @@ void rd_draw(struct canvas *c, struct rdoc *d, float x, float y, float z, float 
     struct rpos f, t;
     range(d, &f, &t);
     bool sel = marks && rd_some(d);
-    color ink = d->ink ? d->ink : RGB(0x14171F), grid = mix(luma(ink) < 0.5f ? RGB(0xFFFFFF) : RGB(0), ink, 0.3f);
+    color ink = d->ink ? d->ink : RGB(0x14171F);
     for (int i = 0; i < d->ncell; i++) {
         struct rcell *k = &d->cell[i];
         if (k->r.y > to || k->r.y + k->r.h < from) continue;
@@ -2252,103 +2864,20 @@ void rd_draw(struct canvas *c, struct rdoc *d, float x, float y, float z, float 
         if (k->r.y > to || k->r.y + k->r.h < from) continue;
         struct rtable *g = rd_table(d, k->tbl);
         if (!g || (!g->lines && !marks)) continue;
-        color q = g->lines ? grid : alpha(ink, 0.08f);
+        color q = g->lines ? rd_grid(d, g) : alpha(ink, 0.08f);
         float w = 0.75f * z, x0 = x + k->r.x * z, y0 = y + k->r.y * z, x1 = x0 + k->r.w * z, y1 = y0 + k->r.h * z;
         if (!k->vjoin) line(c, x0, y0, x1, y0, w, q);
-        line(c, x0, y1, x1, y1, w, q);
+        if (!k->more) line(c, x0, y1, x1, y1, w, q);
         line(c, x0, y0, x0, y1, w, q);
         line(c, x1, y0, x1, y1, w, q);
     }
-    for (int i = 0; i < d->np; i++) {
-        struct para *p = d->p[i];
-        if (!p->nl) continue;
-        float bottom = p->l[p->nl - 1].y + p->l[p->nl - 1].h;
-        if (p->l[0].y > to + 40 || bottom < from - 40) continue;
-        float px = x + p->x * z;
-        for (int k = 0; k < p->nl; k++) {
-            struct rline *l = &p->l[k];
-            if (l->y > to || l->y + l->h < from) continue;
-            float ly = y + l->y * z, lh = l->h * z, base = ly + l->asc * z;
-            if (p->a.shade && !p->a.tbl) {
-                float up = !k && !(i && d->p[i - 1]->a.shade == p->a.shade && !d->p[i - 1]->a.tbl) ? 4 : 0,
-                      dn = k == p->nl - 1 &&
-                        !(i + 1 < d->np && d->p[i + 1]->a.shade == p->a.shade && !d->p[i + 1]->a.tbl)
-                    ? 4
-                    : 0;
-                fill(c,
-                    R(px + (indent(d, p) - 8) * z, ly - up * z, (p->lw - indent(d, p) - p->a.right + 16) * z,
-                        lh + (up + dn) * z),
-                    p->a.shade);
-            }
-            if (p->a.style == S_QUOTE) fill(c, R(px + (indent(d, p) - 11) * z, ly, 2.5f * z, lh), alpha(ink, 0.25f));
-            if (p->a.rule) {
-                line(c, px, ly + lh / 2, px + p->lw * z, ly + lh / 2, 1 * z, alpha(ink, 0.35f));
-                if (sel && i >= f.p && i <= t.p) fill(c, R(px, ly, p->lw * z, lh), alpha(T.accent, 0.25f));
-                continue;
-            }
-            int n;
-            struct seg *s = segments(d, p, l, &n);
-            for (int g = 0; g < n; g++)
-                if (s[g].at.hi) fill(c, R(px + s[g].x * z, ly, s[g].w * z, lh), s[g].at.hi);
-            if (sel && i >= f.p && i <= t.p) {
-                int a = i == f.p ? MAX(f.i, l->a) : l->a, b = i == t.p ? MIN(t.i, l->b) : l->b;
-                bool more = i < t.p && k == p->nl - 1;
-                if (a < b || (more && a <= l->b)) {
-                    float x0 = x_of(d, p, l, a), x1 = x_of(d, p, l, b) + (more ? 4 : 0);
-                    fill(c, R(px + x0 * z, ly, (x1 - x0) * z, lh), alpha(T.accent, 0.3f));
-                }
-                s = segments(d, p, l, &n);
-            }
-            if (!k && p->a.list) {
-                struct cattr a = p->r[0].a;
-                float q = a.size / 2.0f, mx = (indent(d, p) - 6) * z;
-                if (p->a.list == LS_CHECK) {
-                    float e = q * 0.95f * z;
-                    struct rect b = R(px + (indent(d, p) - 16) * z, base - e * 0.88f, e, e);
-                    if (p->a.checked) {
-                        round_fill(c, b, e * 0.2f, RGB(0x2F6FED));
-                        icon(c, "check", inset(b, e * 0.1f), RGB(0xFFFFFF));
-                    } else round_line(c, b, e * 0.2f, MAX(1, z), alpha(ink, 0.6f));
-                } else {
-                    char m[32];
-                    marker(p, m);
-                    int face = p->a.list == LS_BULLET ? F_REG : rd_face(d, &(struct cattr){ .font = a.font });
-                    if (d->mark) a.col = d->mark;
-                    float w = text_w(face, q * z, m);
-                    text(c, face, q * z, px + mx - w, base - font_asc(face, q * z), m, a.col ? a.col : ink);
-                }
-            }
-            for (int g = 0; g < n; g++) {
-                struct seg *q = &s[g];
-                float sx = px + q->x * z;
-                if (p->s[q->a] == '\t' || p->s[q->a] == '\v') continue;
-                if (q->at.pic) {
-                    struct rpic *m = pic_of(d, q->at);
-                    float h;
-                    pic_width(d, q->at, p->lw - indent(d, p) - p->a.right, &h);
-                    if (m) draw_image(c, m->im, R(sx, base - h * z, q->w * z, h * z), 0, 1);
-                    continue;
-                }
-                int face = rd_face(d, &q->at);
-                float e = size_of(&q->at) * z,
-                      by = base -
-                    (q->at.fl & C_SUPER        ? q->at.size / 2.0f * z * 0.34f
-                            : q->at.fl & C_SUB ? -q->at.size / 2.0f * z * 0.13f
-                                               : 0);
-                color col = q->at.col ? q->at.col : ink;
-                int m = q->b - q->a;
-                text_n(c, face, e, sx, by - font_asc(face, e), p->s + q->a, m, col);
-                float w = q->w * z;
-                if (g == n - 1 && l->gap == 0) {
-                    int b = q->b;
-                    while (b > q->a && p->s[b - 1] == ' ') b--;
-                    if (b < q->b && k < p->nl - 1) w = text_wn(face, e, p->s + q->a, b - q->a);
-                }
-                if (q->at.fl & C_UNDER) fill(c, R(sx, by + e * 0.11f, w, MAX(e * 0.06f, 0.6f)), col);
-                if (q->at.fl & C_STRIKE) fill(c, R(sx, by - e * 0.30f, w, MAX(e * 0.06f, 0.6f)), col);
-            }
-        }
-    }
+    for (int i = 0; i < d->np; i++)
+        if (!hidden(d->p[i])) para_draw(c, d, i, x, y, z, from, to, ink, sel, f, t);
+    for (int k = 0; k < d->ncell; k++)  // header rows on the other pages
+        if (d->cell[k].dy > 0 && d->cell[k].r.y <= to && d->cell[k].r.y + d->cell[k].r.h >= from)
+            for (int i = d->cell[k].p0; i < d->cell[k].p1; i++)
+                para_draw(
+                    c, d, i, x, y + d->cell[k].dy * z, z, from - d->cell[k].dy, to - d->cell[k].dy, ink, false, f, t);
     if (marks && d->a.p == d->c.p && abs(d->a.i - d->c.i) == 3) {
         struct rpos a = d->a.i < d->c.i ? d->a : d->c;
         if (run_at(d->p[a.p], a.i).pic) {
@@ -2433,15 +2962,19 @@ bool rd_view(struct ui *u, struct rect r, struct rdoc *d, float x, float y, floa
     struct rect box_ = { 0 };
     if (in && !d->drag) {
         u->cursor = CUR_TEXT;
-        int col = -1;
+        int col = -1, row = -1;
         u32 id = 0;
+        float high = 0;
         for (int i = 0; i < d->ncell; i++) {
             struct rcell *k = &d->cell[i];
             if (my >= k->r.y && my < k->r.y + k->r.h && fabsf(mx - k->r.x - k->r.w) * z < 4) {
                 col = k->col + k->span - 1;
                 id = k->tbl;
-            }
+            } else if (!d->only_table && !k->more && !k->dy && mx >= k->r.x && mx < k->r.x + k->r.w &&
+                fabsf(my - k->r.y - k->r.h) * z < 3.2f)
+                row = k->row, id = k->tbl, high = k->r.h;
         }
+        if (col >= 0) row = -1;
         bool pic = over_pic(d, mx, my, 7 / z, &at, &box_),
              corner = pic && (fabsf(mx - box_.x) < 8 / z || fabsf(mx - box_.x - box_.w) < 8 / z) &&
             (fabsf(my - box_.y) < 8 / z || fabsf(my - box_.y - box_.h) < 8 / z),
@@ -2450,6 +2983,7 @@ bool rd_view(struct ui *u, struct rect r, struct rdoc *d, float x, float y, floa
         if (corner && marked && !d->ro)
             u->cursor = (mx < box_.x + box_.w / 2) == (my < box_.y + box_.h / 2) ? CUR_NWSE : CUR_NESW;
         else if (col >= 0 && !d->ro) u->cursor = CUR_EW;
+        else if (row >= 0 && !d->ro) u->cursor = CUR_NS;
         else if (pic) u->cursor = CUR_ARROW;
         else if (u->mods & M_CTRL && rd_link_at(d, rd_hit(d, mx, my))) u->cursor = CUR_HAND;
         if (u->pressed) {
@@ -2487,6 +3021,19 @@ bool rd_view(struct ui *u, struct rect r, struct rdoc *d, float x, float y, floa
                 d->drag = 3;
                 d->d0 = (struct rpos){ (int)id, col };
                 d->rw = mx;
+            } else if (row >= 0 && !d->ro) {
+                int a = 0, b;
+                while (a < d->np && !(d->p[a]->a.tbl == id && d->p[a]->a.row == row)) a++;
+                for (b = a; b < d->np && d->p[b]->a.tbl == id && d->p[b]->a.row == row;) b++;
+                struct para **v = malloc((b - a + 1) * sizeof(*v));
+                if (!v) abort();
+                for (int i = a; i < b; i++) v[i - a] = rp_copy(d->p[i]);
+                rd_group(d);
+                put_paras(d, a, b - a, v, b - a);
+                free(v);
+                d->drag = 5;
+                d->d0 = (struct rpos){ a, b };
+                d->rw = my, d->rh = high;
             } else if (pic && box_.w > 0 && inside(box_, mx, my)) {
                 rd_select(d, at, (struct rpos){ at.p, at.i + 3 });
                 d->reveal = false;
@@ -2497,7 +3044,7 @@ bool rd_view(struct ui *u, struct rect r, struct rdoc *d, float x, float y, floa
                 if (url) {
                     launch(sfmt("browser %s", shell_quote(url)));
                 } else if (p->a.list == LS_CHECK && !d->ro && mx < p->x + indent(d, p) - 1 &&
-                    mx > p->x + indent(d, p) - 20) {
+                    mx > p->x + indent(d, p) - MAX(20, hang_of(d, p)) - 3) {
                     rd_group(d);
                     struct para *n = rp_copy(p);
                     n->a.checked = !n->a.checked;
@@ -2564,6 +3111,12 @@ bool rd_view(struct ui *u, struct rect r, struct rdoc *d, float x, float y, floa
                 d->stale = true;
                 d->rev++;
             }
+        } else if (d->drag == 5) {
+            u->cursor = CUR_NS;
+            int high = (int)roundf(clampf(d->rh + my - d->rw, 2, MAX(d->ph - d->mt - d->mb, 40)) * 2);
+            for (int i = d->d0.p; i < d->d0.i && i < d->np; i++)
+                if (fabsf(my - d->rw) > .5f && d->p[i]->a.high != high)
+                    d->p[i]->a.high = high, d->stale = true, d->rev++;
         } else if (d->drag == 4) {
             struct rpic *k = &d->pic[d->d1.p - 1];
             rd_layout(d);

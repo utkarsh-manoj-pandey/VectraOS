@@ -7,10 +7,10 @@ It is **free software** under the GNU General Public License, version 3 or later
 
 ## Made by others
 
-A few parts come from other projects, with thanks: the boot loader Limine, the C library musl, BearSSL for encrypted connections, the languages MicroPython, Lua, QuickJS and Tiny C, decoders for pictures and sound from the stb, dr_libs, pl_mpeg and miniz projects, and the fonts Inter, JetBrains Mono and Liberation. The full programming languages are packages of Alpine Linux, unchanged. Their licences are in the folder [/system/share/licenses](run:files%20/system/share/licenses).
+A few parts come from other projects, with thanks: the boot loader Limine, the C library musl, BearSSL for encrypted connections, the languages MicroPython, Lua, QuickJS and Tiny C, the database SQLite, decoders for pictures, sound and films from the stb, dr_libs, pl_mpeg, miniz, libwebp, FFmpeg and x264 projects, the words of Open English WordNet in the Dictionary, and the fonts Inter, JetBrains Mono, Liberation, DejaVu, Carlito, Caladea, Gelasio and Comic Neue. [Maps](run:maps) shows data of OpenStreetMap contributors. The full programming languages are packages of Alpine Linux, unchanged. Their licences are in the folder [/system/share/licenses](run:files%20/system/share/licenses).
 
 ## Under the hood
 
 - The kernel understands the system calls of Linux, with code of its own. That is why GCC, Python or Java run without changes.
 - The file system VecFS keeps a journal, so a power cut does not damage it, and it compresses files.
-- The whole system needs less than 20 MB on the disk, without the full languages.
+- The system itself is less than 20 MB, the dictionary, fonts and film formats another 20 MB, without the full languages.

@@ -2,14 +2,14 @@
 # Slides. The cases work in the window, save, and read the result from the XML of the pptx file.
 import io, re, zipfile, html, zlib, struct
 
-SIZE = "1200x760"  # with notes the slide is 714 x 402 pixels large, its corner at 200, 161
+SIZE = "1200x832"  # with notes the slide is 714 x 402 pixels large, its corner at 200, 233
 CM = 360000
 
 
 def at(x, y, notes=True):
     """a place on the slide in points -> in the window"""
     z = 714.2 / 960
-    return f"{200 + x * z:.0f} {(161 if notes else 207) + y * z:.0f}"
+    return f"{200 + x * z:.0f} {(233 if notes else 279) + y * z:.0f}"
 
 
 def read(b):
@@ -151,7 +151,7 @@ one(
 one(
     "bold for a chosen object",
     "Pitch",
-    f"key pgdn\nclick {at(300, 200)}\nclick 586 62",
+    f"key pgdn\nclick {at(300, 200)}\nclick 358 119",
     lambda s: s[1]["shapes"][1]["xml"].count('b="1"') >= 3,
 )
 one(
@@ -169,7 +169,7 @@ one(
 one(
     "notes",
     "Blank",
-    f"click 896 747\nclick 500 690\ntype Do not forget\nkey enter\ntype this",
+    f"click 896 819\nclick 500 762\ntype Do not forget\nkey enter\ntype this",
     lambda s: "Do not forget" in s[0]["notes"] and "this" in s[0]["notes"],
 )
 
@@ -241,7 +241,7 @@ one(
 one(
     "text from elsewhere becomes a box",
     "Pitch",
-    "setclip ~/t.txt\nclick 500 600\nkey ctrl+v",
+    "setclip ~/t.txt\nclick 500 672\nkey ctrl+v",
     lambda s: any("from elsewhere" in t for t in s[0]["texts"]),
     files={"t.txt": "from elsewhere"},
 )
@@ -258,7 +258,7 @@ one(
     "align with the menu",
     "Pitch",
     P5
-    + f"{B}\nkey down\nkey down\nkey down\nkey esc\ndrag {at(20, 180)} {at(940, 340)}\nclick 342 62\nwait 0.1\nclick 420 316",
+    + f"{B}\nkey down\nkey down\nkey down\nkey esc\ndrag {at(20, 180)} {at(940, 340)}\nclick @Arrange\nwait 0.1\nclick @Align at the top",
     lambda s: shape(s[4], "Test")["y"] == shape(s[4], "Build")["y"],
 )
 
@@ -266,31 +266,31 @@ one(
 one(
     "text box",
     "Pitch",
-    "key pgdn\nclick 83 62\ntype A new box",
+    "key pgdn\nclick @Text\ntype A new box",
     lambda s: shape(s[1], "A new box")["w"] > 100 and 'txBox="1"' in shape(s[1], "A new box")["xml"],
 )
 one(
     "an unused text box leaves nothing",
     "Pitch",
-    "key pgdn\nclick 83 62\nkey esc\nkey esc",
+    "key pgdn\nclick @Text\nkey esc\nkey esc",
     lambda s: len(s[1]["shapes"]) == 2,
 )
 one(
     "shape with text",
     "Pitch",
-    "key pgdn\nclick 114 62\nwait 0.1\nclick 40 120\ntype Inside",
+    "key pgdn\nclick @Shape\nwait 0.1\nclick 284 175\ntype Inside",
     lambda s: 'prst="rect"' in shape(s[1], "Inside")["xml"],
 )
 one(
     "arrow",
     "Pitch",
-    "key pgdn\nclick 146 62\nwait 0.1\nclick 190 114",
+    "key pgdn\nclick @Insert\nwait 0.1\nclick @Line\nwait 0.1\nclick @Arrow",
     lambda s: any(q["kind"] == "cxnSp" and "tailEnd" in q["xml"] for q in s[1]["shapes"]),
 )
 one(
     "table in the empty place",
     "Blank",
-    "key ctrl+m\nclick 208 62\nwait 0.1\nclick 177 158\ntype A1\nkey tab\ntype B1\nkey tab\ntype C1\nkey tab\nkey tab\ntype B2",
+    "key ctrl+m\nclick @Insert\nwait 0.1\nclick @Table\nwait 0.1\nclick 335 205\ntype A1\nkey tab\ntype B1\nkey tab\ntype C1\nkey tab\nkey tab\ntype B2",
     lambda s: (
         s[1]["shapes"][-1]["xml"].count("<a:tr ") == 3
         and s[1]["shapes"][-1]["xml"].count("<a:gridCol ") == 4
@@ -301,7 +301,7 @@ one(
 one(
     "chart with own numbers",
     "Blank",
-    "key ctrl+m\nclick 238 62\nwait 0.1\nclick 300 100\nwait 0.1\nkey ctrl+a\ntype 77\nkey ctrl+enter",
+    "key ctrl+m\nclick @Insert\nwait 0.1\nclick @Chart\nwait 0.1\nclick @Columns\nwait 0.1\nkey ctrl+a\ntype 77\nkey ctrl+enter",
     lambda s, z: "77" in z.read("ppt/charts/chart1.xml").decode() and "graphicFrame" in s[1]["xml"],
 )
 one(
@@ -327,7 +327,7 @@ one(
 one(
     "fill colour",
     "Pitch",
-    P5 + f"{B}\nclick 280 62\nwait 0.1\nclick 172 180",
+    P5 + f"{B}\nclick 787 90\nwait 0.1\nclick 692 207",
     lambda s: "srgbClr" in shape(s[4], "Test")["xml"].split("</a:prstGeom>")[1][:120],
 )
 
@@ -336,41 +336,41 @@ one("new slide", "Pitch", "key ctrl+m", lambda s: len(s) == 7)
 one(
     "delete a slide in the list",
     "Pitch",
-    "click 96 208\nkey delete",
+    "click 96 280\nkey delete",
     lambda s: len(s) == 5 and s[1]["texts"][0] == "Our answer",
 )
 one(
     "drag a slide in the list",
     "Pitch",
-    "drag 96 208 96 500",
+    "drag 96 280 96 572",
     lambda s: (
         [q["texts"][0] for q in s][3:5] == ["How we get there", "The problem"]
         or [q["texts"][0] for q in s].index("The problem") > 2
     ),
 )
-one("duplicate a slide", "Pitch", "click 96 208\nkey ctrl+d", lambda s: len(s) == 7 and s[1]["texts"] == s[2]["texts"])
+one("duplicate a slide", "Pitch", "click 96 280\nkey ctrl+d", lambda s: len(s) == 7 and s[1]["texts"] == s[2]["texts"])
 one(
     "design",
     "Pitch",
-    "click 1007 388",
+    "click 1007 460",
     lambda s, z: "Terminal" in z.read("ppt/theme/theme1.xml").decode() and s[0]["texts"][0] == "Name of your idea",
 )
 one(
     "layout",
     "Pitch",
-    "key pgdn\nclick 987 525",
+    "key pgdn\nclick 987 597",
     lambda s: s[1]["texts"][0] == "The problem" and len(s[1]["shapes"]) == 3,
 )
 one(
     "change between slides, for all",
     "Pitch",
-    "click 1146 105\nclick 1060 210\nclick 1065 478",
+    "click 1146 177\nclick 1060 282\nclick 1065 550",
     lambda s: all("<p:transition" in q["xml"] for q in s),
 )
 one(
     "replace everywhere",
     "Pitch",
-    "key ctrl+f\ntype the\nclick 539 103\ntype THE\nclick 758 103\nkey esc",
+    "key ctrl+f\ntype the\nclick 539 175\ntype THE\nclick 758 175\nkey esc",
     lambda s: "THE market is growing" in s[3]["texts"],
     size=SIZE,
 )
@@ -395,7 +395,7 @@ case(
     "slides",
     ["--template=Pitch"],
     P5
-    + f"{B}\nkey ctrl+k\nwait 0.1\ntype https://example.com\nkey enter\nkey shift+f5\nclick 600 380\nwait 0.1\nkey esc",
+    + f"{B}\nkey ctrl+k\nwait 0.1\ntype https://example.com\nkey enter\nkey shift+f5\nclick 600 452\nwait 0.1\nkey esc",
     size=SIZE,
     said=["launch: browser 'https://example.com'"],
 )
@@ -415,7 +415,7 @@ case(
     "slides: a slide as a picture",
     "slides",
     ["--template=Pitch"],
-    "click 27 21\nwait 0.1\nclick 130 230\nwait 0.3",
+    "click 27 21\nwait 0.1\nclick @Save this slide as a picture\nwait 0.3",
     size=SIZE,
     check=lambda home, out: None if (home / "Pictures/Name of your idea.png").exists() else "no picture",
 )

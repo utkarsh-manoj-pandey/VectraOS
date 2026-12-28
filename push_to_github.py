@@ -787,7 +787,7 @@ Check the download first: `sha256sum -c {asset_name}.sha256`
 
 ## Before you install it
 
-VectraOS is a hobby project. So far it was tested in virtual machines (QEMU) only, not on real computers. It has no Wi-Fi, Bluetooth, 3D graphics, sleep or battery display. Please read [what works and what does not](https://github.com/{full}#what-works-and-what-does-not), and do not install it on the only computer you have.
+VectraOS is a hobby project. It has been started on very few real computers; almost all tests ran in virtual machines (QEMU). It has no Wi-Fi, Bluetooth, 3D graphics or sleep. Please read [what works and what does not](https://github.com/{full}#what-works-and-what-does-not), and do not install it on the only computer you have.
 
 ## Licences and sources
 

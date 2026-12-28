@@ -2,7 +2,8 @@
 // Number formats in the notation of spreadsheets, and the way back: what a typed text means.
 #include "sheet.h"
 
-bool month_first, comma_decimal;
+bool month_first;
+int comma_decimal;
 static const char *const MON[] = { "January", "February", "March", "April", "May", "June", "July", "August",
     "September", "October", "November", "December" },
                          *const DAY[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
@@ -733,10 +734,99 @@ static bool date_parse(const char *s, double *d, const char **fmt) {
     return true;
 }
 
-bool num_parse(const char *src, double *d, const char **fmt) {
-    static char fb[48];
-    const char *none;
-    if (!fmt) fmt = &none;
+static int gap_at(const char *s) {  // a sign between thousands other than the comma: its bytes
+    if (*s == '.' || *s == ' ' || *s == '\'') return 1;
+    if (!strncmp(s, "\xC2\xA0", 2)) return 2;
+    return !strncmp(s, "\xE2\x80\xAF", 3) || !strncmp(s, "\xE2\x80\x89", 3) || !strncmp(s, "\xE2\x80\x99", 3) ? 3 : 0;
+}
+
+static bool plain_groups(char *p) {  // 1.234,50  1 234,50  1'234.50 become 1,234.50; true if that was done
+    char o[80], sign = 0;
+    const char *gap = NULL;
+    int k = 0, run = 0, groups = 0, gl = 0;
+    if (*p == '0' || strlen(p) > 78) return false;
+    for (const char *q = p; *q;) {
+        int l = gap_at(q);
+        if (isdigit((u8)*q)) {
+            o[k++] = *q++;
+            run++;
+        } else if (sign) return false;
+        else if (l && isdigit((u8)q[l]) && (gap ? l == gl && !memcmp(gap, q, l) && run == 3 : run >= 1 && run <= 3)) {
+            gap = q;
+            gl = l;
+            groups++;
+            run = 0;
+            o[k++] = ',';
+            q += l;
+        } else if ((*q == ',' || (*q == '.' && gap && *gap != '.')) && gap && run == 3 && isdigit((u8)q[1])) {
+            sign = *q++;
+            run = 0;
+            o[k++] = '.';
+        } else return false;
+    }
+    if (!groups) return false;
+    if (!sign) {  // 1.234 may be a bit more than one, 12 345 two numbers
+        if (run != 3) return false;
+        if (*gap == '.' ? groups == 1 && comma_decimal < 2 : *gap != '\'' && !comma_decimal) return false;
+    }
+    o[k] = 0;
+    strcpy(p, o);
+    return true;
+}
+
+int decimal_vote(const char *s, int n) {
+    int digits = 0, run = 0, dots = 0, commas = 0;
+    char last = 0;
+    bool threes = true;  // every group but the first has three digits
+    if (n > 24) return 0;
+    for (int k = 0; k < n; k++)
+        if (isdigit((u8)s[k])) digits++, run++;
+        else if (s[k] == '.' || s[k] == ',') {
+            if (last && run != 3 && !(last == ',' && run == 2)) threes = false;
+            last = s[k];
+            run = 0;
+            last == '.' ? dots++ : commas++;
+        } else if (isalpha((u8)s[k]) || s[k] == ':' || s[k] == '/') return 0;
+    if (digits < 2 || !last || !run || !threes) return 0;
+    if (dots && commas) return last == '.' && dots == 1 ? -1 : last == ',' && commas == 1 ? 1 : 0;
+    if (dots + commas > 1) return run != 3 ? 0 : dots ? 1 : -1;
+    return run == 3 ? 0 : dots ? -1 : 1;
+}
+
+static bool lakhs(char *p) {  // 1,31,957.00 becomes 131957.00
+    char o[80];
+    int k = 0, run = 0, groups = 0, twos = 0;
+    const char *q = p;
+    for (; *q && *q != '.'; q++)
+        if (isdigit((u8)*q)) run++, o[k++] = *q;
+        else if (*q != ',' || run < 1 || run > 2 || (groups && run != 2)) return false;
+        else {
+            if (groups++) twos++;
+            run = 0;
+        }
+    if (run != 3 || !twos || (*q && strspn(q + 1, "0123456789") != strlen(q + 1))) return false;
+    memmove(p + k, q, strlen(q) + 1);
+    memcpy(p, o, k);
+    return true;
+}
+
+static const char *look_of(const char *cur, bool after, bool lakh, bool group, bool pct, int places) {
+    static char o[200];
+    char dec[20] = "", a[24] = "", z[24] = "";
+    if (places) {
+        memset(dec + 1, '0', MIN(places, 15));
+        *dec = '.';
+    }
+    if (cur) snprintf(after ? z : a, 24, after ? " \"%s\"" : "\"%s\"", cur);
+    if (pct) snprintf(o, sizeof(o), "0%s%%", dec);
+    else if (lakh)
+        snprintf(o, sizeof(o), "[>=10000000]%s##\\,##\\,##\\,##0%s%s;[>=100000]%s##\\,##\\,##0%s%s;%s##,##0%s%s", a,
+            dec, z, a, dec, z, a, dec, z);
+    else snprintf(o, sizeof(o), "%s%s%s%s", a, group || cur ? "#,##0" : "0", dec, z);
+    return o;
+}
+
+static bool parse_num(const char *src, double *d, const char **fmt, bool exact) {
     *fmt = NULL;
     char s[80];
     while (*src == ' ' || !strncmp(src, "\xC2\xA0", 2)) src += *src == ' ' ? 1 : 2;
@@ -791,13 +881,14 @@ bool num_parse(const char *src, double *d, const char **fmt) {
     if (!isdigit((u8)*p) && !((*p == '.' || *p == ',') && isdigit((u8)p[1]))) return false;
     char b[80];
     int k = 0, comma = 0, run = 0, frac = 0;
-    bool dot = false, group = false, ex = false;
+    bool dot = false, ex = false, lakh = lakhs(p), group = lakh, plain = !lakh && plain_groups(p);
     int commas = 0;
     for (char *q = p; *q; q++) commas += *q == ',';
-    bool dec = commas == 1 && !strchr(p, '.') &&
+    if (commas && strchr(p, '.') > strrchr(p, ',')) plain = true;
+    bool dec = !plain && commas == 1 && !strchr(p, '.') &&
         (comma_decimal || strspn(strchr(p, ',') + 1, "0123456789") != 3 || strchr(p, ',') - p > 3 || *p == '0' ||
             *p == ',');
-    if (comma_decimal && !dec && commas) return false;
+    if (comma_decimal && !plain && !dec && commas) return false;
     for (; *p; p++) {
         if (isdigit((u8)*p)) {
             b[k++] = *p;
@@ -832,15 +923,28 @@ bool num_parse(const char *src, double *d, const char **fmt) {
     if (pct) {
         *d /= 100;
         *d = strtod(num_str(round_dec(*d, 17)), NULL);
-        *fmt = frac ? "0.00%" : "0%";
-    } else if (cur) {
-        const char *f = frac || !group ? "#,##0.00" : "#,##0";
-        if (after) snprintf(fb, sizeof(fb), "%s \"%s\"", f, cur);
-        else snprintf(fb, sizeof(fb), "\"%s\"%s", cur, f);
-        *fmt = fb;
-    } else if (group) *fmt = frac ? "#,##0.00" : "#,##0";
-    else if (ex) *fmt = "0.00E+00";
+    }
+    if (ex) *fmt = "0.00E+00";
+    else if (pct || cur || group) {
+        bool cents = cur && !group && !exact;  // $5 is shown as $5.00
+        *fmt = look_of(cur, after, lakh && !neg, group, pct, exact ? frac : frac || cents ? 2 : 0);
+    } else if (exact && frac) {
+        const char *t = num_str(*d), *q = strchr(t, '.');  // zeros at the end
+        if (!strchr(t, 'e') && (q ? (int)strlen(q + 1) : 0) < frac)
+            *fmt = look_of(NULL, false, false, false, false, frac);
+    }
     return true;
+}
+
+bool num_parse(const char *s, double *d, const char **fmt) {
+    const char *none;
+    return parse_num(s, d, fmt ? fmt : &none, false);
+}
+
+const char *fmt_exact(const char *s) {
+    const char *f;
+    double v;
+    return parse_num(s, &v, &f, true) ? f : NULL;
 }
 
 struct val typed(const char *s, const char **fmt) {

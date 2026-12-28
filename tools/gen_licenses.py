@@ -51,6 +51,46 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER I
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
 
 
+WORDNET = """Open English WordNet, 2026 edition, by the Open English WordNet team (https://en-word.net)
+Licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+What VectraOS changed: the files are packed into one compressed file (extra.img: dictionary), which the Dictionary reads
+piece by piece. Words, meanings, examples and their relations are the original ones.
+
+Open English WordNet is derived from Princeton WordNet, whose licence follows.
+
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by Princeton University under the following license. By
+obtaining, using and/or copying this software and database, you agree that you have read, understood, and will comply with
+these terms and conditions.:
+
+Permission to use, copy, modify and distribute this software and database and its documentation for any purpose and without
+fee or royalty is hereby granted, provided that you agree to comply with the following copyright notice and statements,
+including the disclaimer, and that the same appear on ALL copies of the software, database and documentation, including
+modifications that you make for internal use or for distribution.
+
+WordNet 3.0 Copyright 2006 by Princeton University. All rights reserved.
+
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED. BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+
+The name of Princeton University or Princeton may not be used in advertising or publicity pertaining to distribution of the
+software and/or database. Title to copyright in this software, database and any associated documentation shall at all times
+remain with Princeton University and LICENSEE agrees to preserve same."""
+
+SQLITE = """The author disclaims copyright to this source code. In place of a legal notice, here is a blessing:
+
+   May you do good and not evil.
+   May you find forgiveness for yourself and forgive others.
+   May you share freely, never taking more than you give.
+
+All of the code and documentation in SQLite has been dedicated to the public domain by the authors.
+See https://sqlite.org/copyright.html"""
+
+
 def musl():
     for p in (
         ROOT / ".toolchain/root/usr/share/licenses/musl/COPYRIGHT",
@@ -123,6 +163,24 @@ PARTS = [
         "MIT",
         "Compression for ZIP, gzip, PNG and office files",
         whole("miniz/LICENSE"),
+    ),
+    (
+        "sqlite",
+        "SQLite",
+        "3.55.0",
+        "https://sqlite.org",
+        "public domain",
+        "The databases of Vectra DB Studio and the command sqlite3",
+        lambda: SQLITE,
+    ),
+    (
+        "wordnet",
+        "Open English WordNet",
+        "2026",
+        "https://en-word.net",
+        "CC BY 4.0 and the WordNet licence",
+        "The words of Vectra Dictionary",
+        lambda: WORDNET,
     ),
     (
         "stb",
@@ -210,14 +268,98 @@ PARTS = [
     ),
     (
         "liberation-fonts",
-        "Liberation Serif",
+        "Liberation Serif, Sans and Mono",
         "2.1.5",
         "https://github.com/liberationfonts/liberation-fonts",
         "OFL-1.1",
-        "The letters of documents",
+        "The letters of documents, and what stands in for Times New Roman, Arial and Courier New",
         whole("liberation-fonts/LICENSE"),
     ),
+    (
+        "libwebp",
+        "libwebp",
+        version("libwebp"),
+        "https://chromium.googlesource.com/webm/libwebp",
+        "BSD-3-Clause",
+        "Reading and writing WebP pictures",
+        whole("libwebp/COPYING"),
+    ),
+    (
+        "ffmpeg",
+        "FFmpeg",
+        version("ffmpeg"),
+        "https://ffmpeg.org",
+        "GPL-2.0-or-later in this form, parts LGPL-2.1-or-later",
+        "The helper program film: reading and writing modern films (extra.img, tools/build_film.sh builds it from the unchanged sources)",
+        whole("ffmpeg/LICENSE.md", "ffmpeg/COPYING.GPLv2", "ffmpeg/COPYING.LGPLv2.1"),
+    ),
+    (
+        "x264",
+        "x264",
+        "of 2025",
+        "https://www.videolan.org/developers/x264.html",
+        "GPL-2.0-or-later",
+        "Writing H.264 films, inside the helper program film",
+        whole("x264/COPYING"),
+    ),
+    (
+        "dejavu",
+        "DejaVu Sans",
+        version("dejavu"),
+        "https://dejavu-fonts.github.io",
+        "Bitstream Vera licence and public domain",
+        "Signs and letters that the other fonts lack",
+        whole("dejavu/LICENSE"),
+    ),
+    (
+        "carlito",
+        "Carlito",
+        "1.103",
+        "https://github.com/googlefonts/carlito",
+        "OFL-1.1",
+        "Stands in for Calibri in documents",
+        whole("carlito/OFL.txt"),
+    ),
+    (
+        "caladea",
+        "Caladea",
+        "1.001",
+        "https://github.com/huertatipografica/Caladea",
+        "OFL-1.1",
+        "Stands in for Cambria in documents",
+        whole("caladea/OFL.txt"),
+    ),
+    (
+        "gelasio",
+        "Gelasio",
+        "",
+        "https://github.com/SorkinType/Gelasio",
+        "OFL-1.1",
+        "Stands in for Georgia in documents",
+        whole("gelasio/OFL.txt"),
+    ),
+    (
+        "comic-neue",
+        "Comic Neue",
+        "2.51",
+        "https://comicneue.com",
+        "OFL-1.1",
+        "Stands in for Comic Sans MS in documents",
+        whole("comic-neue/OFL.txt"),
+    ),
+    (
+        "agl",
+        "Adobe Glyph List",
+        "",
+        "https://github.com/adobe-type-tools/agl-aglfn",
+        "BSD-3-Clause",
+        "Which letter a name in the font of a PDF means",
+        lambda: "Copyright 2002-2019 Adobe (http://www.adobe.com/)\n\n" + whole("agl/LICENSE.md")(),
+    ),
 ]
+MAPS = """The Maps app shows data of OpenStreetMap, (c) OpenStreetMap contributors, under the Open Database License (ODbL),
+https://www.openstreetmap.org/copyright. Nothing of it is part of VectraOS: the app fetches what it shows from public servers when
+it is used, and names them on the map and in its page "About the data"."""
 CA = """The file /system/share/ca.pem lists the certificate authorities that the browser trusts. It is the list of Mozilla
 (https://wiki.mozilla.org/CA), as packaged by Alpine Linux in "ca-certificates-bundle", unchanged, under the Mozilla Public
 License 2.0 (https://www.mozilla.org/MPL/2.0/)."""
@@ -239,10 +381,14 @@ def texts(out):
         )
         index += [f"{title} {ver}".strip(), f"    {use}. {lic}. {name}.txt", ""]
     (out / "ca-certificates.txt").write_text(CA + "\n")
+    (out / "openstreetmap.txt").write_text(MAPS + "\n")
     (out / "vectraos.txt").write_text((ROOT / "LICENSE").read_text())
     index += [
         "Certificate authorities of Mozilla",
         "    The authorities the browser trusts. MPL-2.0. ca-certificates.txt",
+        "",
+        "Maps of OpenStreetMap",
+        "    Fetched from public servers while the Maps app is open. ODbL. openstreetmap.txt",
         "",
         "The full programming languages (Python, GCC, OpenJDK, Node.js, Go, Rust, Ruby, Perl, PHP and what they need) are",
         "packages of Alpine Linux, unchanged. Where the language pack is present, the file /usr/share/vectra/licenses names",
@@ -262,6 +408,8 @@ VectraOS itself (everything in `kernel/`, `user/`, `boot/`, `tools/`, `tests/` a
 |---|---|---|---|
 {rows}
 | [Certificate authorities of Mozilla](https://wiki.mozilla.org/CA) | in `langs.lock` | MPL-2.0 | The authorities the browser trusts |
+
+The Maps app shows data of [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors, ODbL). None of it is in this repository or on the ISO; the app fetches it while it is used.
 
 The complete texts are in `/system/share/licenses` of a running VectraOS. [tools/gen_licenses.py](../tools/gen_licenses.py) copies them from the sources during the build.
 

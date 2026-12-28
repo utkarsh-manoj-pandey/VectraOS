@@ -68,8 +68,7 @@ enum { FIT_NONE, FIT_SHRINK, FIT_GROW };
 enum { VA_T, VA_M, VA_B };
 
 struct pict {
-    int ref;
-    struct image *im;
+    int ref, w, h;
     u8 *data;
     size_t n;
     char ext[8];
@@ -91,12 +90,11 @@ struct obj {
     float x, y, w, h, rot, adj[3];
     color fill, fill2, line;
     float gdir, lw, ml, mt, mr, mb, op;
-    // crop: left, top, right, bottom; cut: the picture as it is shown; alt: described for people who cannot see it;
+    // crop: left, top, right, bottom; alt: described for people who cannot see it;
     // preset, adjs: the name of a shape in the file that is only drawn roughly
     struct rdoc *t;
     struct pict *pic;
     float crop[4];
-    struct image *cut;
     struct book *bk;
     struct chart *ch;
     struct gpath *path;
@@ -208,6 +206,8 @@ struct gpath *path_new(void);
 void path_add(struct gpath *g, char op, const float *xy);
 void path_free(struct gpath *g);
 void obj_size(struct obj *o, float w, float h);  // also the columns of a table
+void obj_grow(
+    struct obj *o, float least);  // as large as its text, if it is one that grows; least: height of the text at least
 void obj_table(struct deck *d, struct slide *s, struct obj *o, int rows, int cols);
 void obj_chart(struct deck *d, struct obj *o, int kind);
 const struct layout *lay_of(const struct deck *d, const struct slide *s);
@@ -240,6 +240,11 @@ struct tplace {
 struct tplace text_place(struct obj *o);
 struct rect shape_inner(const struct obj *o);
 void shape_path(int shape, struct rect r, const float *a, const struct gpath *g);
+void shape_preset(struct obj *o, const char *name, const double *v,
+    int nv);                                       // the shape with this name in PowerPoint, v: its adjustments
+int shape_adjs(int shape);                         // how many adjustments it has
+bool shape_angle(int shape, int i);                // an adjustment in degrees, not a part of the size
+struct gpath *shape_outline(const struct obj *o);  // the lines of its shape as they go into files
 bool shape_knob(const struct obj *o, float *x, float *y);
 void shape_knob_to(struct obj *o, float x, float y);
 // x0 y0 x1 y1

@@ -27,8 +27,10 @@ def case(
     limit=60,
     check=None,
     env=None,
+    ends=0,
 ):
-    """files: created first; want: file -> text, or a function that gets the text; said: words that have to appear on standard error"""
+    """files: created first; want: file -> text, or a function that gets the text; said: words that have to appear on standard error;
+    ends: the exit code"""
     CASES.append(
         dict(
             name=name,
@@ -43,6 +45,7 @@ def case(
             limit=limit,
             check=check,
             env=env or {},
+            ends=ends,
         )
     )
 
@@ -77,8 +80,8 @@ def run(c):
             ASAN_OPTIONS="detect_leaks=0:abort_on_error=0",
             UBSAN_OPTIONS="print_stacktrace=1",
             TZ="UTC",
-            **c["env"],
         )
+        env.update(c["env"])
         try:
             r = subprocess.run(
                 [str(BIN), c["app"], *[a.replace("~", t) for a in c["args"]]],
@@ -94,7 +97,7 @@ def run(c):
         except subprocess.TimeoutExpired as e:
             return c["name"], "does not finish\n" + str(e.stdout or "")[-1500:]
         out = r.stdout.replace(t, "~")
-        if r.returncode:
+        if r.returncode != c["ends"]:
             return c["name"], f"ended with {r.returncode}\n{out[-2500:]}"
         for w in c["said"]:
             if w not in out:

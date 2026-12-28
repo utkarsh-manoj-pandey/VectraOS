@@ -208,36 +208,93 @@ clock = lambda name, args, script, files=None, want=None, **k: case(
     "wait 0.1\n" + script + "\nwait 0.1",
     files or {},
     want or {},
-    size=k.pop("size", "700x560"),
+    size=k.pop("size", "720x580"),
     **k,
 )
+like = lambda r: lambda b: None if re.fullmatch(r.encode(), b) else b.decode()
 clock(
     "switch an alarm off",
     ["alarms"],
-    "click 652 133",
+    "click 660 132",
     {AL: "a 07 30 62 1 Get up\na 18 45 0 1 Call home\n"},
     {AL: "a 07 30 62 0 Get up\na 18 45 0 1 Call home\n"},
 )
+clock("a new alarm", ["alarms"], "key ctrl+n\nwait 0.1\ntype Tea\nkey enter", None, {AL: like(r"a \d\d 00 0 1 Tea\n")})
 clock(
-    "a new alarm",
+    "an alarm with everything",
     ["alarms"],
-    "key ctrl+n\nwait 0.1\nclick 350 361\ntype Tea\nkey enter",
+    "click @New alarm\nwait 0.1\ntype Swim\nclick @Mo\nclick @Fr\nclick @Like the desktop\nwait 0.1\nclick @Birds\nwait 0.1\n"
+    "click @after 5 minutes\nwait 0.1\nclick @after 15 minutes\nwait 0.1\nclick @Begins quietly and grows louder\nclick @Save",
     None,
-    {AL: lambda b: None if re.fullmatch(rb"a \d\d 00 0 1 Tea\n", b) else b.decode()},
+    {AL: like(r"a \d\d 00 34 1 Swim\t6 15 1 0\n")},
 )
 clock(
-    "a timer",
-    ["timer"],
-    "key enter",
-    None,
-    {AL: lambda b: None if re.fullmatch(rb"t \d{10} 300 \n", b) else b.decode()},
+    "the next one is like the last one",
+    ["alarms"],
+    "key ctrl+n\nwait 0.1\nkey enter",
+    {AL: "a 07 30 62 1 Get up\t3 10 1 0\n"},
+    {AL: like(r"a 07 30 62 1 Get up\t3 10 1 0\na \d\d 00 0 1 \t3 10 1 0\n")},
 )
 clock(
-    "a timer in a break",
+    "change an alarm, then delete it",
+    ["alarms"],
+    "click @Get up\nwait 0.1\nkey ctrl+a\ntype Later\nclick @Save\nwait 0.1\nlist list\nclick @Later\nwait 0.1\nclick @Delete",
+    {AL: "a 18 45 0 1 Call home\na 07 30 62 1 Get up\n"},
+    {AL: "a 18 45 0 1 Call home\n", "list": lambda b: None if b"\tLater" in b and b"Get up" not in b else b.decode()},
+)
+clock(
+    "in the order of the day",
+    ["alarms"],
+    "list list",
+    {AL: "a 18 45 0 1 Evening\na 07 30 62 1 Morning\ns 4000000000 Again\n"},
+    {"list": lambda b: None if b.index(b"Again") < b.index(b"Morning") < b.index(b"Evening") else b.decode()},
+)
+clock(
+    "skip the next one",
+    ["alarms"],
+    "right @Get up\nwait 0.1\nclick @Skip the next one",
+    {AL: "a 07 30 127 1 Get up\n"},
+    {AL: like(r"a 07 30 127 1 Get up\t0 5 0 \d{10}\n")},
+)
+clock(
+    "duplicate an alarm",
+    ["alarms"],
+    "right @Get up\nwait 0.1\nclick @Duplicate",
+    {AL: "a 07 30 127 1 Get up\n"},
+    {AL: "a 07 30 127 1 Get up\na 07 30 127 1 Get up\n"},
+)
+clock("a timer", ["timer"], "key enter", None, {AL: like(r"t \d{10} 300 \n")})
+clock("a timer for tea", ["timer"], "click @Tea\nclick @Start", None, {AL: like(r"t \d{10} 240 Tea\n")})
+clock("a timer in a break", ["timer"], "key enter\nwait 0.2\nkey space", None, {AL: like(r"p (300|299) 300 \n")})
+clock(
+    "one more timer",
     ["timer"],
-    "key enter\nwait 0.2\nkey space",
+    "click @New timer\nwait 0.1\ntype Bread\nclick @30 min\nclick @Start\nwait 0.1\nclick @+1",
+    {AL: "p 100 300 Eggs\n"},
+    {AL: like(r"p 160 300 Eggs\nt \d{10} 1800 Bread\n")},
+)
+clock("a timer from the beginning", ["timer"], "click @Again", {AL: "p 100 300 Eggs\n"}, {AL: "p 300 300 Eggs\n"})
+clock("a timer is not needed any more", ["timer"], "click @Stop", {AL: "p 100 300 Eggs\n"}, {AL: ""})
+clock(
+    "the stopwatch goes on without a window",
+    ["stopwatch"],
+    "key space\nwait 0.3\nkey l\nwait 0.1\nkey l",
     None,
-    {AL: lambda b: None if re.fullmatch(rb"p (300|299) 300 \n", b) else b.decode()},
+    {".config/aura/stopwatch": like(r"1 \d{10}\.\d{3} 0\.000 0\.[3-9]\d\d 0\.[4-9]\d\d\n?")},
+)
+clock(
+    "the stopwatch stops and is cleared",
+    ["stopwatch"],
+    "list list\nkey space\nwait 0.1\nkey r",
+    {".config/aura/stopwatch": "1 1700000000.000 5.000 7.5 9"},
+    {".config/aura/stopwatch": None, "list": lambda b: None if b"Lap 2" in b and b"00:01.50" in b else b.decode()},
+)
+clock(
+    "laps for a spreadsheet",
+    ["stopwatch"],
+    "click @Copy\nwait 0.1\nclip clip",
+    {".config/aura/stopwatch": "0 0 70 7.5 9 70"},
+    {"clip": "Lap\tTime\tTogether\n1\t00:07.50\t00:07.50\n2\t00:01.50\t00:09.00\n3\t01:01.00\t01:10.00\n"},
 )
 clock(
     "an alarm that rings once is off afterwards",
@@ -248,19 +305,104 @@ clock(
     size="380x260",
 )
 clock(
-    "again in five minutes",
+    "again in ten minutes",
     ["--ring", "1798100000"],
-    "click 115 212",
-    {AL: "t 1798099999 60 Eggs\n"},
-    {AL: lambda b: None if re.fullmatch(rb"s \d{10} Eggs\n", b) else b.decode()},
+    "click @In 10 minutes",
+    {AL: "a 08 13 127 1 Get up\t0 10 0 0\n"},
+    {AL: like(r"a 08 13 127 1 Get up\t0 10 0 0\ns \d{10} Get up\t0 10 0 0\n")},
     size="380x260",
+)
+clock(
+    "one more minute",
+    ["--ring", "1798100000"],
+    "key l",
+    {AL: "t 1798099999 300 Eggs\n"},
+    {AL: like(r"t \d{10} 60 Eggs\n")},
+    size="380x260",
+)
+clock(
+    "the same timer again",
+    ["--ring", "1798100000"],
+    "click @Again",
+    {AL: "t 1798099999 300 Eggs\n"},
+    {AL: like(r"t \d{10} 300 Eggs\n")},
+    size="380x260",
+)
+clock(
+    "a skipped alarm does not ring",
+    ["--ring", "1798100000"],
+    "",
+    {AL: "a 08 13 127 1 Get up\t0 5 0 1798100001\n"},
+    {AL: "a 08 13 127 1 Get up\t0 5 0 1798100001\n"},
 )
 clock(
     "add a city",
     ["world"],
-    "click 630 250\nwait 0.1\nclick 350 133\ntype Oslo\nwait 0.1\nclick 350 173",
+    "click @Add a city\nwait 0.1\ntype Oslo\nwait 0.1\nkey enter",
     None,
     {".config/aura/clocks": "London\nNew York\nTokyo\nOslo\n"},
+)
+clock(
+    "what time is it there in six hours",
+    ["world"],
+    "click 305 241\nwait 0.1\nlist list\nclick @Now\nwait 0.1\nlist list2",
+    None,
+    {
+        "list": lambda b: None if re.search(rb"before \d+ h", b) else b.decode(),
+        "list2": lambda b: None if b"Compare" in b else b.decode(),
+    },
+)
+clock(
+    "the night clock",
+    ["world"],
+    "key f11\nwait 0.1\nlist list\nkey esc\nwait 0.1\nlist list2",
+    None,
+    {
+        "list": lambda b: None if b"mouse wheel" in b and b"Stopwatch" not in b else b.decode(),
+        "list2": lambda b: None if b"Stopwatch" in b else b.decode(),
+    },
+)
+for args, said, line in [
+    (["--timer", "1m30s", "Tea", "is", "ready"], "The timer rings in 1:30", r"t \d{10} 90 Tea is ready\n"),
+    (["--timer", "1:30:00"], "The timer rings in 1:30:00", r"t \d{10} 5400 \n"),
+    (["--timer", "90"], "in 1:30", r"t \d{10} 90 \n"),
+    (["--alarm", "7:30", "mon-fri", "Get up"], "The alarm rings ", r"a 07 30 62 1 Get up\n"),
+    (["--alarm", "7pm", "sat,sun"], "at 19:00", r"a 19 00 65 1 \n"),
+    (["--alarm", "12am", "Midnight"], "at 00:00", r"a 00 00 0 1 Midnight\n"),
+    (["--alarm", "fri-mon"], None, None),
+    (["--alarm", "25:00"], None, None),
+    (["--alarm", "13pm"], None, None),
+    (["--timer", "soon"], None, None),
+    (["--timer", "0"], None, None),
+]:
+    if line:
+        clock("command " + " ".join(args), args, "", None, {AL: like(line)}, said=[said])
+    else:
+        clock("no " + " ".join(args), args, "", None, {AL: None}, ends=1, said=['clock: "'])
+clock(
+    "the list in the terminal",
+    ["--list"],
+    "",
+    {AL: "a 07 30 62 1 Get up\np 100 300 Eggs\na 18 45 0 0 Call\n"},
+    said=[
+        "1  alarm  07:30    Monday to Friday   Get up",
+        "2  timer  1:40     paused             Eggs",
+        "3  alarm  18:45    off                Call",
+    ],
+)
+clock(
+    "remove from the terminal",
+    ["--remove", "1"],
+    "",
+    {AL: "a 07 30 62 1 Get up\np 100 300 Eggs\n"},
+    {AL: "p 100 300 Eggs\n"},
+)
+clock(
+    "remove all timers",
+    ["--remove", "timers"],
+    "",
+    {AL: "t 1 300 Eggs\na 07 30 62 1 Get up\np 100 300 Eggs\n"},
+    {AL: "a 07 30 62 1 Get up\n"},
 )
 
 # ---- games ----------------------------------------------------------------------------------------------------------------------------------------------------

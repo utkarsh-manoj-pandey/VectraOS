@@ -634,6 +634,29 @@ static void p_panel(void) {
     sw(&g, "zoom-in", "Magnify under the pointer", "Icons grow when the pointer is near", &P.dock_zoom);
     sw(&g, "eye-off", "Hide when a window is large", "Move the pointer to the edge to bring the dock back",
         &P.panel_hide);
+    section("Parts of the panel");
+    static const struct {
+        const char *i, *n, *a;
+        int bit;
+    } PT[] = { { "paste", "Clipboard", "What was copied last, and what you have pinned. Super+V", PART_CLIP },
+        { "volume", "Sound", "Volume, microphone, and what is playing", PART_SOUND },
+        { "battery", "Battery", "On computers that have one", PART_POWER },
+        { "play", "Player", "Pause and continue while something plays", PART_PLAYER },
+        { "bell", "Notifications", "With a dot when there is something new", PART_BELL },
+        { "keyboard", "Caps Lock", "A sign while it is on", PART_CAPS },
+        { "chart", "Load", "Two columns for the processor and memory", PART_METER },
+        { "moon", "Night light", "On and off with a click", PART_NIGHT },
+        { "g-shot", "Screenshot", "Opens the Screenshot app", PART_SHOT },
+        { "display", "Show the desktop", "All windows out of the way, and back. Super+D", PART_DESK } };
+    g = group(LEN(PT) + 1, RH);
+    for (int j = 0; j < LEN(PT); j++) {
+        int on = !!(P.parts & PT[j].bit);
+        if (toggle(U, row(&g, RH, PT[j].i, PT[j].n, PT[j].a, 50), &on)) {
+            P.parts ^= PT[j].bit;
+            dirty = true;
+        }
+    }
+    sw(&g, "info", "Battery level as a number", "Next to the symbol", &P.battery_text);
     section("Apps in the dock");
     char b[512], *s;
     snprintf(b, sizeof(b), "%s", P.pinned);
@@ -690,7 +713,17 @@ static void p_widgets(void) {
         const char *i, *n, *a;
     } W[] = { { "clock", "Clock", "Time and date in large type" }, { "calendar", "Calendar", "The current month" },
         { "chart", "System", "Load of the processor and memory" }, { "clock", "Analogue clock", "With hands" },
-        { "note", "Note", "The latest note from the Notes app" }, { "disk", "Storage", "Free space on your disks" } };
+        { "note", "Note", "The latest note from the Notes app" }, { "disk", "Storage", "Free space on your disks" },
+        { "music", "Player", "What is playing, and the volume" }, { "battery", "Battery", "How long it lasts" },
+        { "paste", "Copied", "The last four things that you have copied" },
+        { "globe", "Network speed", "How much comes in and goes out" },
+        { "clock", "World clock", "The cities from the Clock app" },
+        { "quote", "Quote", "A new one every day, from Wellbeing" },
+        { "droplet", "Water", "What you drank today, and a button for the next glass" },
+        { "check", "Tasks", "What has to be done today, from Wellbeing" },
+        { "image", "Picture frame", "Pictures from your folder Pictures, one after the other" },
+        { "moon", "Moon", "How it looks tonight, and when it is full" },
+        { "history", "Time passed", "How much of the day, the month and the year is over" } };
     struct rect g = group(LEN(W), RH);
     for (int i = 0; i < LEN(W); i++) {
         int on = P.widgets >> i & 1;
@@ -928,6 +961,13 @@ static void res_do(void) {
     else say("Used from the next start on.", false);
 }
 
+static bool has_lid(void) {
+    char *b = read_file(getenv("AURA_POWER") ? getenv("AURA_POWER") : "/run/power", NULL);
+    bool l = b && strstr(b, "lid ");
+    free(b);
+    return l;
+}
+
 static void p_display(void) {
     title("Display", NULL);
     if (nmodes < 0) {
@@ -988,12 +1028,19 @@ static void p_display(void) {
     if (dd(&g, "zoom-in", "Size of everything", "Larger is easier to read on small, sharp screens",
             "Automatic|100 %|125 %|150 %|175 %|200 %|250 %|300 %", &s, 170))
         P.scale = SC[s];
+    section("Brightness");
+    g = group(1, RH);
+    float br = P.bright;
+    if (sl(&g, "sun", "Brightness", "Darkens the picture. The lamp behind it stays as it is", &br, 20, 100,
+            sfmt("%d%%", P.bright)))
+        P.bright = (int)(br + 0.5f);
     section("Night light");
     g = group(1 + !!P.night, RH);
     sw(&g, "moon", "Night light", "Less blue light, easier on the eyes in the evening", &P.night);
     if (P.night) sl(&g, "sun", "Warmth", NULL, &P.night_warm, 0.05f, 1, sfmt("%.0f%%", P.night_warm * 100));
     section("When you are away");
-    g = group(2, RH);
+    bool lid = has_lid();
+    g = group(2 + lid, RH);
     static const int MN[] = { 1, 2, 5, 10, 15, 30, 60, 0 };
     const char *it = "1 minute|2 minutes|5 minutes|10 minutes|15 minutes|30 minutes|1 hour|Never";
     int a = 7, b = 7;
@@ -1003,6 +1050,9 @@ static void p_display(void) {
     }
     if (dd(&g, "moon", "Turn the screen dark", NULL, it, &a, 150)) P.blank_min = MN[a];
     if (dd(&g, "lock", "Lock the screen", "You need your password to continue", it, &b, 150)) P.lock_min = MN[b];
+    if (lid)
+        dd(&g, "laptop", "When the lid is closed", "The computer has no standby mode", "Lock|Do nothing|Power off",
+            &P.lid, 150);
     info("cpu",
         "The picture is drawn by the processor and shown through the display interface that every graphics card has at start-up, integrated or dedicated. VectraOS has no 3D drivers for graphics chips.");
 }
@@ -1233,7 +1283,18 @@ static void p_input(void) {
     if (sl(&g, "repeat", "Speed of repeating", NULL, &v, 5, 60, sfmt("%d/s", P.repeat_rate))) P.repeat_rate = v;
     static char try_[128];
     textbox(U, row(&g, RH, "keyboard", "Try it here", NULL, 300), try_, sizeof(try_), "Type or hold a key", 0);
-    section("Mouse and touchpad");
+    if (getenv("AURA_TOUCHPAD")) {
+        section("Touchpad");
+        g = group(7, RH);
+        sl(&g, "touch", "Speed", NULL, &P.touch_speed, 0.3f, 3, sfmt("%.2f×", P.touch_speed));
+        sw(&g, "cursor", "Tap to click", "Two fingers are the right button, three the middle one", &P.touch_tap);
+        sw(&g, "corner", "Right button in the corner", "When the lower right corner is pressed down", &P.touch_corner);
+        sw(&g, "arrow-down", "The page follows your fingers", "Two fingers scroll, like on a phone", &P.touch_natural);
+        sw(&g, "zoom-in", "Zoom with two fingers", "Move them apart or together", &P.touch_zoom);
+        sw(&g, "columns", "Swipe with three fingers", "Sideways: other workspace. Up: all windows", &P.touch_swipe);
+        sw(&g, "keyboard", "Rest while typing", "Hands on the pad do not move the pointer", &P.touch_typing);
+    }
+    section("Mouse");
     g = group(4, RH);
     sl(&g, "mouse", "Speed of the pointer", NULL, &P.mouse_speed, 0.25f, 3, sfmt("%.2f×", P.mouse_speed));
     sw(&g, "flip", "Left-handed", "Swaps the left and right button", &P.left_handed);

@@ -33,7 +33,7 @@ struct page {
 #define GFP_ATOMIC 4  // never reclaim (interrupt context)
 #define GFP_USER   8  // may fail with NULL instead of falling back to reserves
 
-extern struct page *page_array;
+#define page_array ((struct page *)0xffffe40000000000UL)  // backed only where it describes memory in use
 extern u64 max_pfn, ram_pages, total_pages, free_page_count, cached_page_count, anon_page_count, dirty_page_count;
 
 // Contents that still have to be written to a disk. Files that live in memory only are marked as well, but not counted.
@@ -62,6 +62,7 @@ static inline void page_get(struct page *p) { p->refs++; }
 void page_put(struct page *p);
 long reclaim_pages(long want);  // returns number freed
 bool memory_low(void);
+bool phys_is_ram(u64 phys);
 
 // ---- kernel heap --------------------------------------------------------------------------------
 void slab_init(void);
@@ -167,6 +168,7 @@ int mm_fault(struct mm *mm, u64 addr, u32 err);               // 0, or -errno (E
 bool mm_user_phys(struct mm *mm, u64 addr, u64 *phys);        // present mapping lookup
 void mm_unmap_file_range(struct inode *ino, u64 from_index);  // truncate support
 long mm_compress_some(long want);                             // move cold anonymous pages into compressed RAM
+void mm_tally(struct mm *mm, struct vma *v, u64 n[3]);  // adds its pages: own ones, those of files, compressed ones
 extern u64 zram_orig_bytes, zram_comp_bytes;
 void tlb_flush_all_cpus(struct mm *mm);
 void tlb_ipi(void);

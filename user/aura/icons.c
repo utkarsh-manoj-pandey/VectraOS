@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Icons as vector paths on a 24x24 grid (SVG path syntax). Parts are separated by '|'; '!' in front fills instead of
 // strokes.
-#include "aura.h"
+#include "proto.h"
 
 static const struct {
     const char *name, *d;
@@ -42,6 +42,61 @@ static const struct {
     { "arrow-left", "M19 12H5M11 6l-6 6 6 6" },
     { "arrow-right", "M5 12h14M13 6l6 6-6 6" },
     { "arrow-up", "M12 19V5M6 11l6-6 6 6" },
+    { "g-office", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z|M6.500 6.500h2M15.500 15.500h2" },
+    { "g-pdf",
+        "M6 3h8l5 5v11a2 2 0 0 1-2 2H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5|M8.500 17c2.500-1 4-4.500 4-6.500 0-1.500-1.500-1.500-1.500 0 0 2.500 2.500 5 5 4.500" },
+    { "g-convert",
+        "M4 9V6a2 2 0 0 1 2-2h7M10 1.500L13 4l-3 2.500|M20 15v3a2 2 0 0 1-2 2h-7M14 17.500L11 20l3 2.500|M4 13h5v6H4zM15 5h5v6h-5z" },
+    { "g-rain",
+        "M7 15a4.500 4.500 0 0 1-.5-9 5.500 5.500 0 0 1 10.600 1A4 4 0 0 1 17 15|M8 18l-1 3M12 17l-1 4M16 18l-1 3" },
+    { "g-film", "M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4" },
+    { "g-db",
+        "M4 6c0-1.700 3.600-3 8-3s8 1.300 8 3-3.600 3-8 3-8-1.300-8-3zM4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3" },
+    { "g-map", "M9 4L3.500 6v14L9 18l6 2 5.500-2V4L15 6zM9 4v14M15 6v14" },
+    { "g-broom",
+        "M19.500 3l-7.500 8M9 9.500l5.500 5.500c-1 3-4 5.500-9.500 6-1-1-2-3-2-4.500 3-.5 4.500-3 6-7zM7 17l2.500-2.500M10 18.500l2-2" },
+    { "g-chat",
+        "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z|M12 7l.9 2.600L15.500 10.500l-2.600.9L12 14l-.9-2.600L8.500 10.500l2.600-.9z" },
+    { "g-guide",
+        "M12 6c-2-1.500-5-2-8.500-2v14c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4C17 4 14 4.500 12 6zM12 6v14|M6 9l1.500 1.500L6 12M9 12.500h.01" },
+    { "credit-card",
+        "M5 5h14a2.500 2.500 0 0 1 2.500 2.500v9A2.500 2.500 0 0 1 19 19H5a2.500 2.500 0 0 1-2.500-2.500v-9A2.500 2.500 0 0 1 5 5zM2.500 9.500h19M6 15h4" },
+    { "droplet",
+        "M12 3c3.500 4.300 6 7.300 6 11a6 6 0 0 1-12 0c0-3.700 2.500-6.700 6-11zM9.500 14.500a2.700 2.700 0 0 0 2.500 2.500" },
+    { "dice",
+        "M6 3.500h12A2.500 2.500 0 0 1 20.500 6v12a2.500 2.500 0 0 1-2.500 2.500H6A2.500 2.500 0 0 1 3.500 18V6A2.500 2.500 0 0 1 6 3.500zM8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" },
+    { "quote",
+        "M10 7C6.500 7.500 4.500 10 4.500 13.500V17H10v-5.500H6.800M19.500 7C16 7.500 14 10 14 13.500V17h5.500v-5.500h-3.200" },
+    { "wind",
+        "M3 9h11a2.500 2.500 0 1 0-2.500-2.500M3 13h15a2.700 2.700 0 1 1-2.700 2.700M3 17h7a2.200 2.200 0 1 1-2.200 2.200" },
+    { "waves",
+        "M2.500 8c2 0 2.500-1.500 4.750-1.500S10 8 12 8s2.500-1.500 4.750-1.500S19.500 8 21.500 8M2.500 13c2 0 2.500-1.500 4.750-1.500S10 13 12 13s2.500-1.500 4.750-1.500S19.500 13 21.500 13M2.500 18c2 0 2.500-1.500 4.750-1.500S10 18 12 18s2.500-1.500 4.750-1.500S19.500 18 21.500 18" },
+    { "bird",
+        "M3 19c5 1.500 12 1 14-6V8.500a3.500 3.500 0 0 0-7 0V11C8 15 5 16 3 16zM17 8.500l4 1.500-4 1.500M13.500 8.500h.01M10 19.500V22" },
+    { "train",
+        "M7 3.500h10A2.500 2.500 0 0 1 19.500 6v9a2.500 2.500 0 0 1-2.500 2.500H7A2.500 2.500 0 0 1 4.500 15V6A2.500 2.500 0 0 1 7 3.500zM4.500 11h15M12 3.500V11M8.500 14.500h.01M15.500 14.500h.01M8 17.500L5.500 21M16 17.500l2.500 3.500" },
+    { "route",
+        "M6 21a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM18 8a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8.500 18.500H16a3.500 3.500 0 0 0 0-7H8a3.500 3.500 0 0 1 0-7h7.500" },
+    { "compass", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.500 8.500l-2 5-5 2 2-5z" },
+    { "brain",
+        "M12 5.500C11.500 4 10.300 3.500 9.200 3.500A2.700 2.700 0 0 0 6.500 6.500 3.500 3.500 0 0 0 4.500 12a3.500 3.500 0 0 0 2 5.500 2.900 2.900 0 0 0 5.500.8zM12 5.500c.5-1.500 1.700-2 2.800-2a2.700 2.700 0 0 1 2.700 3 3.500 3.500 0 0 1 2 5.500 3.500 3.500 0 0 1-2 5.500 2.900 2.900 0 0 1-5.500.8M12 5.500v12.800M9 9.500c0 1.300-.8 2-2 2M15 9.500c0 1.300.8 2 2 2" },
+    { "meal", "M6 3v5a2.500 2.500 0 0 0 5 0V3M8.500 3v18M17.500 3C15.500 4 14.500 7 14.500 11v2.500h3zM17.500 3v18" },
+    { "swap", "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" },
+    { "sign", "M3 17c3 0 6-12 8.500-12S10 17 8 17s1.500-6 5-6 0 6 2.500 6S18 15 21 15M3 21h18" },
+    { "stamp",
+        "M9 3.500h6a1.500 1.500 0 0 1 1.500 1.700L15.500 12H18a2 2 0 0 1 2 2v2H4v-2a2 2 0 0 1 2-2h2.500L7.500 5.200A1.500 1.500 0 0 1 9 3.500zM5 20h14" },
+    { "timer",
+        "M12 6a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15zM12 9.500v4l2.500 1.500M9.500 2.500h5M18.500 6L20 4.500" },
+    { "moon-star", "M20 14.500A8.500 8.500 0 1 1 9.500 4 7 7 0 0 0 20 14.500zM17 4v4M15 6h4" },
+    { "feather", "M20 4c-6-1-12 3-13 11l-3 5M7 15h6c4 0 7-5 7-11M10 12h6" },
+    { "walk",
+        "M13 5.500a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400zM9 21l2.500-6 2.500 2.500V21M12 8l-1.500 6M12 8l-3.500 2-1 3.500M12 8l2.500 3 3 .8" },
+    { "bike",
+        "M5.500 19a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM18.500 19a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM5.500 15.500L9 8h6l3.500 7.500M9 8l4 7.500H5.500M15 8l-2 7.500M7.500 8h3M14.500 5H17" },
+    { "ladder", "M8 3v18M16 3v18M8 7h8M8 12h8M8 17h8" },
+    { "swords",
+        "M4 4l11 11M4 4h3.500l9 9M4 4v3.500l9 9M12.500 18.500l6-6M16 16l4 4M20 4L16.500 7.500M20 4h-3.500M20 4v3.500M9 15l-5 5M5.500 13l5.500 5.500" },
+    { "laptop", "M6 5h12a1 1 0 0 1 1 1v9H5V6a1 1 0 0 1 1-1zM2.500 18.500h19" },
     { "battery", "M4 8h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM22 11v2" },
     { "bell", "M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0" },
     { "bell-off",
@@ -77,6 +132,8 @@ static const struct {
     { "cloud", "M7 18a4.500 4.500 0 0 1-.5-9 6 6 0 0 1 11.500 1.500A3.800 3.800 0 0 1 17.500 18z" },
     { "code", "M8 6l-6 6 6 6M16 6l6 6-6 6M13.500 5l-3 14" },
     { "columns", "M4 4h16v16H4zM12 4v16" },
+    { "cards",
+        "M4 9.200l6.200-2.300 4 11-6.200 2.300zM10.500 7V4.500A1 1 0 0 1 11.500 3.500H19a1 1 0 0 1 1 1V15.500a1 1 0 0 1-1 1h-5.200M15.200 8.300l1.600 1.700-1.600 1.700" },
     { "copy",
         "M9 9h9.500A1.500 1.500 0 0 1 20 10.500V19a1.500 1.500 0 0 1-1.500 1.500H10A1.500 1.500 0 0 1 8.500 19zM5.500 15.500A1.500 1.500 0 0 1 4 14V5.500A1.500 1.500 0 0 1 5.500 4H14a1.500 1.500 0 0 1 1.500 1.500" },
     { "cpu", "M6 6h12v12H6zM10 10h4v4h-4zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" },
@@ -146,7 +203,8 @@ static const struct {
     { "install", "M12 3v10M8 9.500l4 4 4-4M5 15H3.500v5h17v-5H19M7 17.500h.1" },
     { "italic", "M10 5h8M6 19h8M14.500 5l-5 14" },
     { "key", "M4 16.500a3.500 3.500 0 1 0 7 0a3.500 3.500 0 1 0-7 0M10 14L20 4M16 8l3 3M13.500 10.500l2 2" },
-    { "keyboard", "M3.500 6h17A1.500 1.500 0 0 1 22 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-17A1.500 1.500 0 0 1 2 16.500v-9A1.500 1.500 0 0 1 3.500 6zM6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14.500h8" },
+    { "keyboard",
+        "M3.500 6h17A1.500 1.500 0 0 1 22 7.500v9a1.500 1.500 0 0 1-1.500 1.500h-17A1.500 1.500 0 0 1 2 16.500v-9A1.500 1.500 0 0 1 3.500 6zM6 10h.1M10 10h.1M14 10h.1M18 10h.1M8 14.500h8" },
     { "layers", "M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 16.500l9 5 9-5" },
     { "layout", "M4 4h16v16H4zM4 9h16M9.500 9v11" },
     { "leaf", "M20 4C10 4 5 8 5 13.500A5.500 5.500 0 0 0 10.500 19C16 19 20 14 20 4zM4 21c1-5 4-8.500 9-11" },
@@ -296,6 +354,7 @@ static const struct {
     { "window", "M4 5h16v14H4zM4 9h16M6.500 7h.1M9 7h.1" },
     { "wrap", "M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M15 15.500L12.500 18l2.500 2.500M4 18h5" },
     { "zap", "M13 3L5 13.500h6L10 21l9-11h-6.500z" },
+    { "hash", "M4.500 9h15M4 15h15M10.500 4L8.500 20M15.500 4l-2 16" },
     { "zoom-in",
         "M4 10.500a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0-13 0M15.300 15.300L20.500 20.500M10.500 7.500v6M7.500 10.500h6" },
     { "zoom-out",
@@ -321,7 +380,28 @@ bool icon_exists(const char *n) {
     return false;
 }
 
+struct small {
+    char name[28];
+    float width;
+    struct rect r;
+    color col;
+};
+
+static void icon_w(struct canvas *c, const char *name, struct rect r, color col, float width);
+
+static void icon_later(struct canvas *c, const void *p) {
+    const struct small *q = p;
+    icon_w(c, q->name, q->r, q->col, q->width);
+}
+
 static void icon_w(struct canvas *c, const char *name, struct rect r, color col, float width) {
+    if (c->rec && !c->sink) {
+        struct small q = { .r = r, .col = col, .width = width };
+        snprintf(q.name, sizeof(q.name), "%s", name);
+        float more = 1 + MIN(r.w, r.h) * 0.1f;
+        draw_call(c, inset(r, -more), icon_later, &q, sizeof(q), 0);
+        return;
+    }
     const char *d = NULL;
     for (int lo = 0; lo < LEN(ICONS) && !d; lo++)
         if (!strcmp(ICONS[lo].name, name)) d = ICONS[lo].d;
@@ -389,6 +469,24 @@ static const struct {
     { "snake", "g-snake", 0x86EFAC, 0x16A34A },
     { "languages", "code", 0x34D399, 0x2563EB },
     { "help", "help", 0x60A5FA, 0x4F46E5 },
+    { "office", "g-office", 0x7C8CFF, 0x3B49DF },
+    { "viewer", "g-pdf", 0xFF7A6B, 0xC81E3A },
+    { "converter", "g-convert", 0x2DD4BF, 0x2563EB },
+    { "notepad", "file-text", 0x7DD3FC, 0x0369A1 },
+    { "wellbeing", "leaf", 0xA3E635, 0x15803D },
+    { "ambience", "g-rain", 0x818CF8, 0x0E7490 },
+    { "dictionary", "book", 0xD6A46B, 0x7C4A2D },
+    { "passwords", "key", 0xFBBF24, 0xB45309 },
+    { "soundrec", "mic", 0xFF8A80, 0xD61F69 },
+    { "imgstudio", "wand", 0xC084FC, 0x4F46E5 },
+    { "vidstudio", "g-film", 0xF472B6, 0x6D28D9 },
+    { "dbstudio", "g-db", 0x38BDF8, 0x1E40AF },
+    { "gamestudio", "gamepad", 0xA78BFA, 0xDB2777 },
+    { "maps", "g-map", 0x6EE7B7, 0x0EA5E9 },
+    { "antivirus", "shield", 0x4ADE80, 0x047857 },
+    { "cleaner", "g-broom", 0x67E8F9, 0x0891B2 },
+    { "assistant", "g-chat", 0x8B5CF6, 0x2563EB },
+    { "guide", "g-guide", 0x94A3B8, 0x1E293B },
     { "launcher", "grid", 0x7C5CFF, 0x4A78FF },
     { "trash", "trash", 0xA3AFC2, 0x64708A },
 };
@@ -503,9 +601,9 @@ static const struct {
     const char *ext, *glyph;
     u32 col;
 } KIND[] = {
-    { "png jpg jpeg gif bmp tga ppm webp svg ico", "image", 0x14B8A6 },
-    { "mp4 mkv avi mpg mpeg mov webm m1v", "play", 0xA855F7 },
-    { "mp3 flac wav ogg m4a aac", "music", 0xEC4899 },
+    { "png jpg jpeg jfif gif bmp webp tif tiff ico cur svg psd tga ppm pgm qoi wmf emf", "image", 0x14B8A6 },
+    { "mp4 m4v mov mkv webm avi mpg mpeg m1v m2v wmv asf flv ts mts m2ts 3gp ogv", "play", 0xA855F7 },
+    { "mp3 flac wav m4a aac ogg oga opus wma", "music", 0xEC4899 },
     { "zip tar gz tgz bz2 xz 7z rar zst", "archive", 0xB07B4F },
     { "pdf", "file-text", 0xEF4444 },
     { "docx doc odt rtf vdoc", "g-writer", 0x3B82F6 },

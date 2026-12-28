@@ -24,7 +24,7 @@ static int nf;
 static u32 look_;
 static bool reveal;
 
-static const char *dir(void) { return sfmt("%s/help", getenv("AURA_SHARE") ? getenv("AURA_SHARE") : "/system/share"); }
+static const char *dir(void) { return share("help"); }
 
 static int by_name(const void *a, const void *b) {
     return strcmp(((const struct topic *)a)->id, ((const struct topic *)b)->id);
@@ -61,6 +61,14 @@ static void load(void) {
         char *s = L[i].id;
         while (isdigit((u8)*s) || *s == '-') s++;
         memmove(L[i].id, s, strlen(s) + 1);
+    }
+    for (int i = 1; i < nt; i++) {  // the pages of a group stand together, at the place of its first page
+        int k = i;
+        while (k > 0 && strcmp(L[k - 1].group, L[i].group)) k--;
+        if (!k || k == i) continue;
+        struct topic t = L[i];
+        memmove(L + k + 1, L + k, (i - k) * sizeof(*L));
+        L[k] = t;
     }
 }
 

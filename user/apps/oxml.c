@@ -55,12 +55,21 @@ static const char *plain(char *n) {
 }
 
 struct xml *xml_parse(const char *src, size_t n) {
-    if (n > 2 && ((u8)src[0] == 0xFF || (u8)src[0] == 0xFE)) return NULL;  // UTF-16 does not occur in office files
-    struct xml *x = calloc(1, sizeof(*x));
-    x->m = calloc(1, sizeof(*x->m));
-    char *s = x->b = malloc(n + 1);
+    char *s = malloc(n + 1);
+    if (!s) return NULL;
     memcpy(s, src, n);
     s[n] = 0;
+    return xml_take(s, n);
+}
+
+struct xml *xml_take(char *s, size_t n) {
+    if (n > 2 && ((u8)s[0] == 0xFF || (u8)s[0] == 0xFE)) {  // UTF-16 does not occur in office files
+        free(s);
+        return NULL;
+    }
+    struct xml *x = calloc(1, sizeof(*x));
+    x->m = calloc(1, sizeof(*x->m));
+    x->b = s;
     for (size_t i = 0; i < n; i++)
         if (!s[i]) s[i] = ' ';
     struct xn *root = get(x->m, sizeof(*root)), *at = root, *last[256] = { 0 };
@@ -259,7 +268,61 @@ void xsafe(struct str *o, const char *s, int n) {
 struct zipf {
     mz_zip_archive z;
     char name[512];
+    bool made;
+    struct part {
+        char *name, *data;
+        size_t n;
+        u8 *(*make)(void *, int, size_t *);
+        void *arg;
+        int i;
+    } *p;
+    int np;
 };
+
+struct zipf *zip_made(void) {
+    struct zipf *z = calloc(1, sizeof(*z));
+    z->made = true;
+    return z;
+}
+
+static struct part *part_new(struct zipf *z, const char *name) {
+    z->p = realloc(z->p, (z->np + 1) * sizeof(*z->p));
+    z->p[z->np] = (struct part){ .name = strdup(name) };
+    return &z->p[z->np++];
+}
+
+void zip_part(struct zipf *z, const char *name, char *data, size_t n) {
+    struct part *p = part_new(z, name);
+    p->data = data ? data : strdup(""), p->n = data ? n : 0;
+}
+
+void zip_lazy(struct zipf *z, const char *name, u8 *(*make)(void *, int, size_t *), void *arg, int i) {
+    struct part *p = part_new(z, name);
+    p->make = make, p->arg = arg, p->i = i;
+}
+
+static char *part_get(struct zipf *z, const char *name, size_t *n, bool last) {  // last: nobody will ask again
+    for (int i = 0; i < z->np; i++) {
+        struct part *p = &z->p[i];
+        if (strcasecmp(p->name, name)) continue;
+        size_t m = p->n;
+        char *b;
+        if (p->make) {
+            b = (char *)p->make(p->arg, p->i, &m);
+            if (b && (b = realloc(b, m + 1))) b[m] = 0;
+        } else if (last) {
+            b = p->data ? realloc(p->data, m + 1) : NULL;
+            p->data = NULL, p->n = 0;
+            if (b) b[m] = 0;
+        } else if ((b = p->data ? malloc(m + 1) : NULL)) {
+            memcpy(b, p->data, m);
+            b[m] = 0;
+        }
+        if (n) *n = m;
+        return b;
+    }
+    return NULL;
+}
 
 struct zipf *zip_open(const void *data, size_t n) {
     struct zipf *z = calloc(1, sizeof(*z));
@@ -272,6 +335,7 @@ struct zipf *zip_open(const void *data, size_t n) {
 
 char *zip_get(struct zipf *z, const char *name, size_t *n) {
     while (*name == '/') name++;
+    if (z->made) return part_get(z, name, n, false);
     int i = mz_zip_reader_locate_file(&z->z, name, NULL, 0);
     mz_zip_archive_file_stat st;
     if (i < 0 || !mz_zip_reader_file_stat(&z->z, i, &st) || st.m_uncomp_size > 256u << 20) return NULL;
@@ -288,14 +352,12 @@ char *zip_get(struct zipf *z, const char *name, size_t *n) {
 
 struct xml *zip_xml(struct zipf *z, const char *name) {
     size_t n;
-    char *b = zip_get(z, name, &n);
-    if (!b) return NULL;
-    struct xml *x = xml_parse(b, n);
-    free(b);
-    return x;
+    char *b = z->made ? part_get(z, name, &n, !strcmp(name, "word/document.xml")) : zip_get(z, name, &n);
+    return b ? xml_take(b, n) : NULL;
 }
 
 const char *zip_name(struct zipf *z, int i) {
+    if (z->made) return i < z->np ? z->p[i].name : NULL;
     return i < (int)mz_zip_reader_get_num_files(&z->z) && mz_zip_reader_get_filename(&z->z, i, z->name, sizeof(z->name))
         ? z->name
         : NULL;
@@ -303,7 +365,9 @@ const char *zip_name(struct zipf *z, int i) {
 
 void zip_close(struct zipf *z) {
     if (z) {
-        mz_zip_reader_end(&z->z);
+        if (!z->made) mz_zip_reader_end(&z->z);
+        for (int i = 0; i < z->np; i++) free(z->p[i].name), free(z->p[i].data);
+        free(z->p);
         free(z);
     }
 }

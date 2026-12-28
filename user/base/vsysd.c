@@ -55,6 +55,13 @@ static int spit(const char *p, const char *s, int mode) {  // replaces the file 
     return 0;
 }
 
+static int spit_to(const char *p, const char *s) {  // into a file of the kernel
+    int f = open(p, O_WRONLY | O_CLOEXEC), r = f < 0 ? -1 : write(f, s, strlen(s));
+    if (f >= 0) close(f);
+    if (r < 0) snprintf(msg, sizeof(msg), "%s", strerror(errno));
+    return r < 0 ? -1 : 0;
+}
+
 // ---- accounts -----------------------------------------------------------------------------------
 static int name_ok(const char *n) {
     size_t l = strlen(n);
@@ -305,25 +312,48 @@ static void link_etc(const char *sub) {
     if (d) closedir(d);
 }
 
-static void find_packs(void) {  // the language pack: on the installed disk, or on the live medium
+static int run(char *const av[]);
+
+static int same_id(void) {  // the data on the disk belongs to this version of the system
+    char a[64], b[64];
+    return slurp("/system/share/extra.id", a, sizeof(a)) && slurp("/packs/extra.img.id", b, sizeof(b)) && !strcmp(a, b);
+}
+
+// The language pack and the data of apps: on the installed disk, or on the live medium
+static void find_packs(void) {
+    static const struct {
+        const char *img, *at, *ready;
+    } K[] = { { "langs.img", "/packs/lang", "/run/langs-ready" }, { "extra.img", "/packs/extra", "/run/extra-ready" } };
     struct vx_blkinfo b[64];
-    char p[128], q[128];
-    if (mounted("/packs/lang")) {
-        if (access("/run/langs-ready", F_OK)) goto ok;
-        return;
+    char p[128], q[160];
+    int missing = 0;
+    for (int k = 0; k < 2; k++) {
+        if (mounted(K[k].at)) {
+            if (!access(K[k].ready, F_OK)) continue;
+        } else {
+            static int asked;
+            if (k && !live && !same_id() && !asked++)
+                run((char *[]){ "vinstall", "--extra", NULL });  // after an update it is on the start partition
+            snprintf(q, sizeof(q), "/packs/%s", K[k].img);
+            if (mount(q, K[k].at, "vecfs", MS_RDONLY | MS_NOSUID | MS_NODEV, NULL)) {
+                missing |= 1 << k;
+                continue;
+            }
+        }
+        if (!k) link_etc("");
+        close(open(K[k].ready, O_CREAT | O_WRONLY, 0644));
     }
-    if (!mount("/packs/langs.img", "/packs/lang", "vecfs", MS_RDONLY | MS_NOSUID | MS_NODEV, NULL)) goto ok;
     static char seen[1024];
     char have[1024] = "";
     int n = vx_blklist(b, 64);
-    if (!live) return;  // never from a stick somebody plugs in: programs in it would run as the user
+    if (!live || !missing) return;  // never from a stick somebody plugs in: programs in it would run as the user
     for (int i = 0; i < n; i++) {
         size_t l = strlen(have);
         snprintf(have + l, sizeof(have) - l, "%s ", b[i].name);
     }
     if (!strcmp(have, seen)) return;  // only something was mounted: our own attempts below would lead here again
     strcpy(seen, have);
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < n && missing; i++)
         if (!strcmp(b[i].fstype, "iso9660") || !strcmp(b[i].fstype, "vfat")) {
             if (*b[i].mountpoint) snprintf(p, sizeof(p), "%s", b[i].mountpoint);
             else {
@@ -332,15 +362,19 @@ static void find_packs(void) {  // the language pack: on the installed disk, or 
                 snprintf(q, sizeof(q), "/dev/%s", b[i].name);
                 if (mount(q, p, b[i].fstype, MS_RDONLY, NULL)) continue;
             }
-            snprintf(q, sizeof(q), "%s/packs/langs.img", p);
-            if (!access(q, R_OK) && !mount(q, "/packs/lang", "vecfs", MS_RDONLY | MS_NOSUID | MS_NODEV, NULL)) goto ok;
-            if (!*b[i].mountpoint) umount(p);
+            int used = 0;
+            for (int k = 0; k < 2; k++) {
+                snprintf(q, sizeof(q), "%s/packs/%s", p, K[k].img);
+                if (!(missing & 1 << k) || access(q, R_OK) ||
+                    mount(q, K[k].at, "vecfs", MS_RDONLY | MS_NOSUID | MS_NODEV, NULL))
+                    continue;
+                missing &= ~(1 << k);
+                used = 1;
+                if (!k) link_etc("");
+                close(open(K[k].ready, O_CREAT | O_WRONLY, 0644));
+            }
+            if (!used && !*b[i].mountpoint) umount(p);
         }
-    return;
-
-ok:
-    link_etc("");
-    close(open("/run/langs-ready", O_CREAT | O_WRONLY, 0644));
 }
 
 static const struct vx_blkinfo *disk(const char *name) {
@@ -650,6 +684,20 @@ static int handle(char **w, int n, int uid) {
     }
     if (IS("poweroff", 0) || IS("reboot", 0)) {
         kill(1, *c == 'r' ? SIGINT : SIGTERM);
+        return 0;
+    }
+    if (IS("freecache", 0)) return spit_to("/proc/sys/vm/drop_caches", "1");
+    if (IS("cleanlogs", 0)) {  // old messages of the system
+        NEED_ADMIN();
+        DIR *d = opendir("/var/log");
+        struct dirent *e;
+        while (d && (e = readdir(d))) {
+            int f = *e->d_name == '.' ? -1 : openat(dirfd(d), e->d_name, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+            struct stat s;
+            if (f >= 0 && !fstat(f, &s) && S_ISREG(s.st_mode)) ftruncate(f, 0);
+            if (f >= 0) close(f);
+        }
+        if (d) closedir(d);
         return 0;
     }
     if (IS("mount", 1)) {
@@ -1065,11 +1113,11 @@ int main(int argc, char **argv) {
         return 1;
     }
     chmod(a.sun_path, 0666);
+    struct vx_hotplug h;
+    read(hp, &h, sizeof(h));  // before looking around: a stick that appears meanwhile must wake the loop below
     net_restore();
     write_resolv();
     find_packs();
-    struct vx_hotplug h;
-    read(hp, &h, sizeof(h));
     for (;;) {
         struct pollfd p[2] = { { s, POLLIN, 0 }, { hp, POLLIN, 0 } };
         poll(p, 2, -1);

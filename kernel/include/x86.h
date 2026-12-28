@@ -155,6 +155,8 @@ typedef void (*irq_handler_t)(void *arg);
 int irq_alloc_vector(irq_handler_t fn, void *arg, const char *name);  // returns a vector, or < 0
 void irq_free_vector(int vec);
 int irq_route_isa(int irq, irq_handler_t fn, void *arg, const char *name);  // legacy IRQ via I/O APIC
+int irq_route_gsi(u32 gsi, bool level, bool low, irq_handler_t fn, void *arg, const char *name);
+void ioapic_mask(u32 gsi, bool off);  // level triggered ones only: others are lost while they are off
 void lapic_eoi(void);
 void lapic_ipi(u32 lapic_id, int vec);
 void lapic_ipi_others(int vec);

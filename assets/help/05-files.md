@@ -31,11 +31,16 @@ Right-click files to pack them into a zip. A double-click on a zip or tar file s
 
 | Files | App |
 |---|---|
-| docx, odt, rtf | Writer |
-| xlsx, ods, csv | Sheets |
-| pptx | Slides |
-| png, jpg, gif, bmp | Image Viewer |
-| mp3, flac, wav | Music |
-| avi (MJPEG), mpg (MPEG-1) | Video Player |
+| docx, doc, odt, rtf | Vectra Office Writer |
+| xlsx, xls, ods, csv | Vectra Office Sheets |
+| pptx, ppt, odp | Vectra Office Slides |
+| pdf, epub | Vectra Documents |
+| png, jpg, gif, webp, svg, tif, bmp, ico, psd and more | Image Viewer |
+| mp3, flac, wav, m4a, ogg, opus, wma | Music |
+| mp4, mkv, webm, mov, avi, mpg, wmv, flv, ts, 3gp | Video Player |
 | zip, tar, tar.gz | Archives |
-| txt, md and source code | Notes and Forge |
+| txt, md, log | Notepad |
+| source code | Forge |
+| db, sqlite | DB Studio |
+| gpx (tracks of a walk or a ride) | Maps |
+| ics | Calendar |

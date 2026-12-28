@@ -1,0 +1,243 @@
+# System and programs
+@ps
+Lists the programs that run right now.
+* aux all programs, with processor and memory
+-e all programs too
+-f with details; -ef is what people used to other systems type
+-p only this process
+-o only these columns, for example -o pid,comm,rss
+$ ps aux :: everything that runs
+$ ps -o pid,comm -p $$ :: only the shell itself
+~ top kill pgrep monitor
+@top
+Shows all the time which programs need how much. c sorts by processor, m by memory, k ends the first one, q leaves.
+-b prints once and ends, for scripts
+$ top -b | head -n 12
+~ ps monitor free
+@kill
+Sends a signal to a process, mostly to end it. The number comes from ps or pgrep.
+* -SIGNAL which one: -TERM asks politely (that is what happens without it), -KILL or -9 ends it at once, -STOP and -CONT pause and go on, -HUP mostly means "read your settings again"
+-l lists all signals
+$ sleep 100 & kill $! :: end a program that runs in the background
+$! kill -9 1234 :: when nothing else helps
+~ killall pkill ps
+@killall
+Ends all programs with this name.
+* -SIGNAL another signal, for example -9
+$! killall music
+~ pkill kill
+@pkill
+Ends all programs whose name contains this text.
+* -SIGNAL another signal, for example -9
+-f looks at the whole command line, not only the name
+$! pkill -f backup.sh
+~ killall pgrep
+@pgrep
+Prints the numbers of programs whose name contains this text.
+-f looks at the whole command line, not only the name
+-l with their names
+$ pgrep -l sh
+~ pidof ps
+@pidof
+Prints the numbers of a program with exactly this name.
+-s only one number
+$! pidof aura
+~ pgrep
+@nice
+Runs a program with less right to the processor, so that it does not get in the way.
+-n from 0 to 19, higher is nicer to the others; only the administrator may go below 0
+$ nice -n 19 gzip -k Documents/letter.txt :: pack without slowing anything down
+~ renice
+@renice
+Changes how much right to the processor a running program has.
+-n the new number (may be left out)
+$ renice -n 5 $$ :: the shell itself
+~ nice top
+@nohup
+Runs a program that goes on when the terminal is closed. What it prints lands in nohup.out.
+$ nohup sleep 1 > /dev/null 2>&1
+~ setsid bg
+@setsid
+Runs a program that has nothing to do with this terminal any more.
+$ setsid sleep 1
+~ nohup
+@timeout
+Ends a program when it takes too long.
+-s this signal instead of TERM
+-k so many seconds later with KILL, if it is still there
+$ timeout 5 sleep 1 && echo finished in time
+~ sleep kill
+@time
+Measures how long a command takes: real is the time on the clock, user and sys what the processor did.
+-p the short form for scripts
+$ time sort Documents/words.txt > /dev/null
+~ timeout uptime
+@watch
+Repeats a command and shows what it prints, until Ctrl+C.
+-n every so many seconds (2, unless you say so)
+-t without the line at the top
+$! watch -n 1 free -h
+~ top sleep
+@sleep
+Waits. s are seconds, m minutes, h hours, d days.
+$ sleep 0.5
+$! sleep 25m && echo ready
+~ timeout watch
+@free
+Shows how much memory is used and how much is left. "cache" is memory that is given back at once when somebody needs it.
+-h easy to read
+-b in bytes
+-k in kilobytes
+-m in megabytes
+-g in gigabytes
+$ free -h
+~ top cleaner
+@uptime
+Tells how long the computer has been running, and how busy it was in the last 1, 5 and 15 minutes.
+$ uptime
+~ top
+@vfetch
+Shows the system at a glance, with the logo.
+$ vfetch
+~ uname free
+@uname
+Tells what system this is.
+-a everything
+-s the name of the kernel
+-n the name of the computer
+-r the version
+-v when it was built
+-m the kind of processor
+$ uname -a
+~ arch vfetch hostname
+@arch
+Prints the kind of processor, x86_64.
+$ arch
+~ uname nproc
+@nproc
+Prints how many processors there are. Handy for make -j.
+$ nproc
+~ arch
+@lspci
+Lists the parts in this computer, and which driver takes care of them.
+-n with numbers instead of names
+$! lspci
+~ lsusb dmesg
+@lsusb
+Lists what is plugged into USB.
+$! lsusb
+~ lspci lsblk
+@dmesg
+Shows what the kernel has to say: found devices, sticks, problems.
+-w goes on and shows new messages as they come
+-T with the time of day
+$! dmesg | tail -n 20 :: just after plugging something in
+$! dmesg | grep -i usb
+~ less lspci
+@date
+Shows the date and the time, in any form. The Clock app and "Settings, Date and time" can change them.
+-u the time of Greenwich
+-d another time: "tomorrow", "3 days ago", "next monday", 2026-12-24
+-r the time of a file
+-I short: 2026-12-27; -Is with the time
+-R the form that mails have
+-s sets the clock (asks the system service)
+* +FORMAT your own form: %d day, %m month, %Y year, %H hour, %M minute, %S second, %A name of the day, %B name of the month, %j day of the year, %V week, %s seconds since 1970
+$ date "+%A, %d %B %Y" :: Sunday, 27 December 2026
+$ date -d "100 days" +%F :: the day in 100 days
+~ cal clock
+@cal
+Shows a calendar.
+$ cal :: this month
+$ cal 2027 :: a whole year
+$ cal 2 2028 :: does February have 29 days?
+~ date calendar
+@poweroff
+Turns the computer off, after everything is written to the disk.
+$! poweroff
+~ reboot halt
+@reboot
+Starts the computer again.
+$! reboot
+~ poweroff
+@halt
+The same as poweroff.
+$! halt
+~ poweroff
+@hostname
+Shows the name of this computer. With a name it changes it (only the administrator).
+-i its address in the network
+$ hostname
+$! sudo hostname kitchen
+~ ip whoami
+@chroot
+Runs a command that sees another folder as the root of everything. For repairing an installed system from a stick.
+$! sudo chroot /mnt /bin/sh
+~ mount
+@env
+Shows the variables that programs get, or runs a program with other ones.
+-i with no variables at all
+-u without this one
+$ env | sort
+$ env LANG=C date :: only for this one command
+~ printenv export
+@printenv
+Prints variables.
+$ printenv HOME PATH
+~ env export
+@tty
+Prints the name of this terminal.
+$ tty || true
+~ stty
+@stty
+Shows or changes how the terminal behaves.
+-a everything
+-g in a form that stty can read again
+* size lines and columns
+* sane repairs a terminal that behaves strangely
+* -echo hides what is typed (echo shows it again); raw, cbreak, icanon, isig, icrnl, opost, onlcr, ixon are switches too
+$! stty size
+$! stty sane
+~ reset tty
+@clear
+Empties the terminal. Ctrl+L does the same.
+$! clear
+~ reset
+@reset
+Repairs a terminal that shows garbage, for example after "cat" with a file that is not a text.
+$! reset
+~ stty clear
+@which
+Tells where a program is.
+-a all places, not only the first
+$ which ls
+~ type command
+@vsys system
+= Ask the system service for something
+: vsys REQUEST [WORD...]
+The service behind Settings, Files and Disks. Most people never need it, but scripts can use it. What changes the system works only for administrators, after "vsys authorize PASSWORD" or with sudo.
+* whoami who the service thinks you are
+* authorize PASSWORD unlocks what only administrators may do ("authorized" asks whether it is unlocked)
+* hostname NAME the name of the computer
+* timezone ZONE the time zone, for example Asia/Kolkata
+* time SECONDS sets the clock, in seconds since 1970
+* dns ADDRESSES the name servers; an empty word means automatic
+* network NAME dhcp the network card asks for its address; or "IP MASK GATEWAY DNS" instead of dhcp
+* firewall on|off closes or opens the computer for others
+* adduser NAME FULLNAME PASSWORD GROUPS a new account
+* deluser NAME removes an account
+* fullname NAME how you are greeted
+* password OLD NEW another password
+* autologin NAME logs in by itself when the computer starts
+* mount DEVICE makes the files of a disk visible
+* unmount FOLDER lets go of a disk
+* attach IMAGE opens a disk image like a disk
+* bootconf WHAT VALUE how the computer starts: splash, resolution or keymap
+* packs the state of the language pack
+* freecache gives memory back that only holds copies of files
+* cleanlogs empties old logs
+* cryptchange DISK OLD NEW another passphrase for an encrypted disk
+* poweroff or reboot ends or restarts the computer
+$! vsys packs :: is the language pack there?
+$! vsys freecache
+~ sudo settings

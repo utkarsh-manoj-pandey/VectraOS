@@ -19,10 +19,10 @@ struct acpi_info {
         u16 flags;
         bool set;
     } iso[16];
-    u64 hpet_phys, mcfg_phys;
+    u64 hpet_phys, dsdt_phys;
     u32 pm1a_cnt, pm1b_cnt, pm_timer, smi_cmd, sci_irq;
     u8 acpi_enable, s5a, s5b;
-    bool have_s5, have_8042;
+    bool have_s5;
     u8 reset_space, reset_value;
     u64 reset_addr;
     u8 century_reg;
@@ -31,6 +31,8 @@ struct acpi_info {
 extern struct acpi_info acpi;
 void acpi_init(void);
 void *acpi_find_table(const char *sig);
+bool acpi_table(int i, void **table, u32 *len);  // number i, NULL if damaged; false: there are no more
+void acpi_dev_init(void);
 
 // ---- PCI ----
 struct pci_dev {

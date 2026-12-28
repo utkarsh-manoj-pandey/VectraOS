@@ -17,6 +17,7 @@ enum { NANIM = 512 };
 
 #ifdef VX_HOST
 FILE *ui_list;
+bool ui_tips;
 static char noted[2000], asked[80];  // asked: the text of the last ui_id()
 
 void ui_note(const char *fmt, ...) {
@@ -41,10 +42,6 @@ u64 ui_id(struct ui *u, const void *p, float x, float y) {
     return h | 1;
 }
 
-u64 ptr_id(struct ui *u, const void *p) {
-    return (ui_id(u, NULL, 0, 0) ^ (u64)(uintptr_t)p * 0x9E3779B97F4A7C15ull) | 1;
-}
-
 static u64 id_of(struct ui *u, const char *s, struct rect r) { return ui_id(u, s, r.x, r.y); }
 
 // Elements are recognised by the address of the value they change. A local variable of the caller may lie somewhere
@@ -57,6 +54,8 @@ static u64 value_id(struct ui *u, const void *p) {
 #endif
     return (local ? (u64)++u->nlocal : (u64)(uintptr_t)p) * 0x9E3779B97F4A7C15ull;
 }
+
+u64 ptr_id(struct ui *u, const void *p) { return (ui_id(u, NULL, 0, 0) ^ value_id(u, p)) | 1; }
 
 void ui_forget(struct ui *u) {
     free(u->anims);
@@ -102,6 +101,12 @@ static struct {
 } clips[24];
 
 static int nclips;
+
+static void push_clip(struct ui *u, struct rect r);
+static void pop_clip(struct ui *u);
+
+void ui_clip(struct ui *u, struct rect r) { push_clip(u, r); }
+void ui_unclip(struct ui *u) { pop_clip(u); }
 
 static void push_clip(struct ui *u, struct rect r) {
     if (nclips < LEN(clips)) {
@@ -154,7 +159,7 @@ int ui_hit(struct ui *u, u64 id, struct rect r) {
     }
     if (u->active == id) {
         s |= H_DOWN;
-        if (u->released && over) s |= H_CLICK;
+        if (u->released && over) s |= H_CLICK, u->again = true;
     }
     if (u->focus == id) s |= H_FOCUS;
     return s;
@@ -208,8 +213,13 @@ bool ui_key(struct ui *u, int mods, int k) {
     if (u->was_typing && !(mods & (M_CTRL | M_ALT | M_SUPER)) && !fn && k != KEY_ESC) return false;
     bool hit = named ? u->key == k || (k == KEY_ENTER && u->key == KEY_KPENTER)
                      : u->ch && toupper((int)(u->ch < 128 ? u->ch : 0)) == toupper(k);
-    if (hit) u->key_used = true;
+    if (hit) u->key_used = u->again = true;  // what it changes may have been drawn already in this frame
     return hit;
+}
+
+bool ui_held(struct ui *u, int k) {
+    k &= 255;
+    return (u->held[k / 8] | u->tapped[k / 8]) >> k % 8 & 1;
 }
 
 void ui_begin(struct ui *u, struct canvas *c, float w, float h) {
@@ -472,6 +482,10 @@ bool button(struct ui *u, struct rect r, const char *s, int flags) {
 }
 
 bool icon_button(struct ui *u, struct rect r, const char *ic, const char *tip, int flags) {
+#ifdef VX_HOST  // the scripts of tests find it by the words of its help
+    if (ui_list && ui_tips && live(u) && inside(u->clip, r.x + r.w / 2, r.y + r.h / 2))
+        fprintf(ui_list, "%.0f\t%.0f\t%.0f\t%.0f\ttip\t%s\n", r.x, r.y, r.w, r.h, tip);
+#endif
     bool b = button(u, r, sfmt("%s|", ic), flags & (B_PRIMARY | B_DANGER) ? flags : flags | B_GHOST);
     tooltip(u, r, tip);
     return b;
@@ -540,6 +554,19 @@ bool radio(struct ui *u, struct rect r, const char *s, int *v, int val) {
     return hit;
 }
 
+// Whole steps of the wheel, EACH of them for a notch: fingers on a touchpad send many small parts of one.
+int wheel_steps(struct ui *u, float each) {
+    static float sum;
+    static double last;
+    if (u->t - last > 0.5 || sum * u->wheel < 0) sum = 0;
+    last = u->t;
+    sum += u->wheel * each;
+    u->wheel = 0;
+    int n = (int)(sum + copysignf(0.01f, sum));
+    sum -= n;
+    return n;
+}
+
 bool slider(struct ui *u, struct rect r, float *v, float lo, float hi) {
     u64 id = ui_id(u, NULL, r.x, r.y) ^ value_id(u, v);
     NOTE("slider\t%g %g %g", *v, lo, hi);
@@ -550,10 +577,7 @@ bool slider(struct ui *u, struct rect r, float *v, float lo, float hi) {
         t = clampf((u->mx - r.x - 9) / w, 0, 1);
         *v = lo + t * (hi - lo);
     }
-    if (h & H_HOVER && u->wheel) {
-        *v = clampf(*v - copysignf((hi - lo) / 40, u->wheel), lo, hi);
-        u->wheel = 0;
-    }
+    if (h & H_HOVER && u->wheel) *v = clampf(*v - wheel_steps(u, 1) * (hi - lo) / 40, lo, hi);
     if (f && !u->key_used && (u->key == KEY_LEFT || u->key == KEY_RIGHT)) {
         *v = clampf(*v + (u->key == KEY_LEFT ? -1 : 1) * (hi - lo) / 20, lo, hi);
         u->key_used = true;
@@ -976,8 +1000,10 @@ static const char *next_item(const char *p, struct item *it) {
     if (co) {
         bool nm = co > b;
         for (char *q = b; q < co; q++) nm = nm && (islower((u8)*q) || *q == '-' || isdigit((u8)*q));
-        if (nm) {
-            *co = 0;
+        *co = 0;
+        nm = nm && icon_exists(b);  // "09:00" has no icon
+        if (!nm) *co = ':';
+        else {
             snprintf(it->icon, sizeof(it->icon), "%s", b);
             s = co + 1;
         }
@@ -997,7 +1023,7 @@ static void popup_draw(struct ui *u) {
     // its owner is gone
     struct popup *p = &u->pop;
     if (!p->items) {
-        p->id = 0;
+        if (p->t != u->t) p->id = 0;  // in the picture that opened it, menu() may have been asked before the button
         u->again = true;
         return;
     }
@@ -1077,7 +1103,9 @@ static void popup_draw(struct ui *u) {
         text_in(u->c, R(tx, q.y, q.x + q.w - tx - (it.on || (!p->kind && i == p->sel) ? 26 : 6), ROW), A_LEFT, F_REG,
             T.fs, it.text, c);
         if (*it.key) text_in(u->c, R(q.x, q.y, q.w - 10, ROW), A_RIGHT, F_REG, T.fs - 1, it.key, on ? c : T.faint);
-        if (it.on || (!p->kind && i == p->sel))
+        if (it.on && *it.key && icons && !*it.icon)
+            icon(u->c, "check", R(q.x + 10, q.y + 7, 16, 16), on ? c : T.accent);  // the key stands at the right
+        else if (it.on || (!p->kind && i == p->sel))
             icon(u->c, "check", R(q.x + q.w - 24, q.y + 7, 16, 16), on ? c : T.accent);
         if (hs & H_CLICK || (on && (key == KEY_ENTER || key == KEY_KPENTER))) {
             chosen = i;
@@ -1143,7 +1171,6 @@ bool dropdown(struct ui *u, struct rect r, const char *items, int *sel) {
         popup_items(u, items);
         u->pop.at = r;
     }
-    if (h & H_HOVER && u->wheel) u->wheel += 0;
     if (u->pop_result_id == id) {
         u->pop_result_id = 0;
         if (u->pop_result >= 0 && u->pop_result != *sel) {
@@ -1190,6 +1217,13 @@ int menu(struct ui *u, const void *idp, const char *items) {
         return u->pop_result;
     }
     return -1;
+}
+
+int menu_button(struct ui *u, struct rect r, const char *name, const char *items) {
+    u64 id = (u64)(uintptr_t)name * 0x9E3779B97F4A7C15ull | 1;
+    r = inset2(r, 0, MAX(0, (r.h - 28) / 2));
+    if (button(u, r, name, B_SMALL | (u->pop.id == id ? B_ON : B_GHOST))) menu_open_at(u, name, r.x, r.y + r.h + 3);
+    return menu(u, name, items);
 }
 
 // ---- scrolling ----------------------------------------------------------------------------------
@@ -1419,6 +1453,7 @@ bool filepick(struct ui *u, struct picker *p) {
         p->loaded = false;
         return false;
     }
+    bool keys = p->loaded && !p->save, enter = false;  // not the key that opened it
     if (!p->loaded) pick_load(p);
     struct rect q = modal(u, 660, 470,
                     p->title      ? p->title
@@ -1467,8 +1502,14 @@ bool filepick(struct ui *u, struct picker *p) {
         if (textbox(u, nb, p->name, sizeof(p->name), "File name", E_FOCUS) == 2) done = *p->name;
     }
     round_line(u->c, q, T.rad_s, 1, T.line);
-    struct rect in = inset(q, 4), l = scroll_begin(u, in, &p->sc);
-    int go = -1;
+    struct rect in = inset(q, 4);
+    int go = -1, step = !keys || !p->n ? 0 : ui_key(u, 0, KEY_DOWN) ? 1 : ui_key(u, 0, KEY_UP) ? -1 : 0;
+    if (step) {
+        p->sel = p->sel < 0 ? step > 0 ? 0 : p->n - 1 : CLAMP(p->sel + step, 0, p->n - 1);
+        p->sc.to = clampf(p->sc.to, p->sel * 30 + 30 - in.h, p->sel * 30);
+    }
+    if (keys && (p->dirs || p->sel >= 0)) enter = ui_key(u, 0, KEY_ENTER);
+    struct rect l = scroll_begin(u, in, &p->sc);
     for (int i = 0; p->loaded && i < p->n; i++) {
         struct rect r = R(l.x, l.y + i * 30, l.w - 12, 30);
         if (r.y > in.y + in.h || r.y + 30 < in.y) continue;
@@ -1490,7 +1531,8 @@ bool filepick(struct ui *u, struct picker *p) {
             p->save       ? "Save"
                 : p->dirs ? "Choose"
                           : "Open",
-            B_PRIMARY | ((p->save ? !*p->name : !p->dirs && p->sel < 0) ? B_OFF : 0))) {
+            B_PRIMARY | ((p->save ? !*p->name : !p->dirs && p->sel < 0) ? B_OFF : 0)) ||
+        enter) {
         if (p->save) done = true;
         else if (p->dirs) {
             if (p->sel >= 0) pick_go(p, p->e[p->sel].name);
@@ -1503,6 +1545,29 @@ bool filepick(struct ui *u, struct picker *p) {
     }
     cut_right(&bot, 10);
     if (button(u, cut_right(&bot, 90), "Cancel", 0) || ui_key(u, 0, KEY_ESC)) p->open = false;
+    if (p->save && p->kinds) {  // the end of the name decides about the kind of the file; it can be chosen here
+        static int sel;
+        char t[800], ext[24][8];
+        int n = 0, k = 0;
+        const char *e = file_ext(p->name);
+        for (const char *s = p->kinds; *s && n < LEN(ext); n++) {
+            int l = strcspn(s, " "), m = strcspn(s, "|");
+            snprintf(ext[n], sizeof(ext[n]), "%.*s", l, s);
+            if (!strcasecmp(ext[n], e)) sel = n;
+            k += snprintf(
+                t + k, sizeof(t) - k, "%s%.*s (.%s)", n ? "|" : "", MAX(m - l - 1, 0), s + MIN(l + 1, m), ext[n]);
+            s += m + (s[m] != 0);
+        }
+        sel = CLAMP(sel, 0, n - 1);
+        cut_right(&bot, 12);
+        if (dropdown(u, cut_left(&bot, MIN(bot.w, 290)), t, &sel)) {
+            char *d = strrchr(p->name, '.');
+            if (d && d > p->name && ext_in(p->name, "docx odt rtf epub pdf html htm md txt xlsx ods csv tsv pptx odp"))
+                *d = 0;
+            snprintf(p->name + strlen(p->name), sizeof(p->name) - strlen(p->name), ".%s", ext[sel]);
+            u->again = true;
+        }
+    }
     if (go >= 0) {
         if (p->e[go].dir) pick_go(p, p->e[go].name);
         else {
@@ -1610,6 +1675,7 @@ static bool run_one(struct ui *u, struct canvas *c, color bg, void (*frame)(stru
         if (after && !after(arg)) return false;
     } while (again && ++n < 6);
     if (again) ui_wake(u, 0.02);
+    memset(u->tapped, 0, sizeof(u->tapped));
     return true;
 }
 
@@ -1649,7 +1715,8 @@ bool key_parse(const char *s, int *code, int *mods, u32 *ch) {
         { "pgdn", KEY_PGDN }, { "space", KEY_SPACE }, { "print", KEY_PRINT }, { "f1", KEY_F1 }, { "f2", KEY_F2 },
         { "f3", KEY_F3 }, { "f4", KEY_F4 }, { "f5", KEY_F5 }, { "f6", KEY_F6 }, { "f7", KEY_F7 }, { "f8", KEY_F8 },
         { "f9", KEY_F9 }, { "f10", KEY_F10 }, { "f11", KEY_F11 }, { "f12", KEY_F12 }, { "super", 125 }, { "mute", 113 },
-        { "quieter", 114 }, { "louder", 115 } };
+        { "quieter", 114 }, { "louder", 115 }, { "capslock", 58 }, { "darker", 224 }, { "brighter", 225 },
+        { "play", 164 }, { "next", 163 }, { "prev", 165 } };
     static const char row[] = "..1234567890-=..qwertyuiop[]..asdfghjkl;'`.\\zxcvbnm,./";
     char b[128], *sv;
     snprintf(b, sizeof(b), "%s", s);

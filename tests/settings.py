@@ -17,6 +17,7 @@ STATES = [(p, p, "", "", {}) for p in PAGES] + [
     ("panel at the side", "panel", "panel=3\n", "", {}),
     ("night light", "display", "night=1\n", "", {}),
     ("two keyboards", "input", "keymaps=us de\n", "", {}),
+    ("touchpad", "input", "", "", {"AURA_TOUCHPAD": "1"}),
     ("moved widgets", "widgets", "widget_pos=0:40,50\n", "", {}),
     ("live", "users", "", "", {"AURA_LIVE": "1"}),
     ("live boot", "splash", "", "", {"AURA_LIVE": "1"}),

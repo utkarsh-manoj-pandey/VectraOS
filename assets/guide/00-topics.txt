@@ -1,0 +1,176 @@
+# First steps
+@What is a terminal? topic
+= Words instead of windows
+The terminal is a window in which you type commands. Each one is a small program that does one thing. Type its name, a space, what it should work on, and press Enter.
+Options change what it does. They begin with a minus: "ls" shows files, "ls -l" shows them with details, "ls -la" is the same as "ls -l -a".
+Super + Enter opens a terminal. "exit" or Ctrl+D closes it.
+$ ls -l Documents :: command, option, folder
+~ ls cd man
+@Keys that save time topic
+= Type less
+* Tab completes names of commands and files; twice shows all that fit
+* Up brings back what you typed before, Ctrl+R searches in it
+* Ctrl+C ends the program that runs, Ctrl+Z puts it to sleep (fg wakes it)
+* Ctrl+D means "that was all"
+* Ctrl+A and Ctrl+E jump to the start and the end of the line, Ctrl+W deletes a word, Ctrl+U the line
+* Ctrl+L empties the terminal
+* Ctrl+Shift+C and Ctrl+Shift+V copy and paste
+$ history || true
+~ history fg
+@Where am I? Folders and paths topic
+= / ~ . and ..
+Folders lie inside each other. A path names them from the outside to the inside: /home/asha/Documents.
+* / the outermost folder; ~ your own folder; . the folder you are in; .. the one above
+A path that begins with / is always the same place. Any other begins where you are.
+Your files are in ~. Programs are in /bin, settings of the system in /etc, sticks and disks in /run/media.
+$ cd Documents && pwd && cd ..
+~ cd pwd ls realpath
+@Patterns for names topic
+= * ? [ ] and { }
+The shell replaces patterns by the names that fit, before the command starts.
+* * any text; ? one letter; [abc] one of these; [0-9] a digit
+* {a,b} writes both: photo.{png,jpg} are two words
+Quotes switch that off: "*" is just a star. Names with spaces need quotes too: "my letter.txt".
+$ ls Documents/*.txt
+$ echo photo-{1..3}.png
+$ mkdir -p Projects/{house,garden}
+~ ls find
+@Putting commands together topic
+= | > >> < && || ;
+* A | B what A prints goes into B
+* A > FILE what A prints goes into a file (the old content is gone); >> adds to it
+* A < FILE the content of the file goes into A
+* A 2> FILE only the errors; 2>&1 errors go where the rest goes; > /dev/null throws it away
+* A && B runs B only if A went well; A || B only if it did not; A ; B both
+* A & runs A in the background
+$ ls | sort -r | head -n 3
+$ date > now.txt && cat now.txt
+$ grep -c the Documents/letter.txt || echo "not a single one"
+~ tee xargs
+@Variables and quotes topic
+= $NAME "…" '…' $(…)
+NAME=value (without spaces around the =) stores something, $NAME uses it.
+* "double quotes" keep spaces but still replace $NAME
+* 'single quotes' change nothing at all
+* $(COMMAND) is replaced by what the command prints; $((3 * 4)) calculates
+* ${NAME:-text} takes the text if NAME is empty; ${NAME%.txt} cuts off an ending; ${#NAME} is the length
+$ name="Asha"; echo "Hello $name, today is $(date +%A)"
+$ f=song.mp3; echo "${f%.mp3}.wav"
+~ export echo
+@Who may do what: rights topic
+= rwx, owner, group, others
+"ls -l" shows something like -rw-r--r--. Three groups of three: what the owner may do, the group, and all others. r is read, w write, x run (for folders: go into).
+As numbers: r is 4, w is 2, x is 1. 644 means the owner reads and writes, all others only read. 755 is usual for programs.
+Files of the system belong to the administrator. "sudo COMMAND" runs a command with the administrator's rights.
+$ ls -l Documents/letter.txt && chmod 600 Documents/letter.txt && ls -l Documents/letter.txt
+~ chmod chown sudo umask
+@Your first script topic
+= Commands in a file
+Write commands into a file, one per line. The first line "#!/bin/sh" says who reads them. "chmod +x" makes it a program.
+Programs in ~/bin are found without a path.
+$ mkdir -p bin && printf '%s\n' '#!/bin/sh' 'echo "It is $(date +%H:%M)"' > bin/now && chmod +x bin/now && bin/now
+~ sh chmod if for
+@What error messages mean topic
+= And what helps
+* "command not found" there is no program of this name: look at the spelling, or search for what you want to do in this guide
+* "No such file or directory" the name is wrong, or you are in another folder: "pwd" says where you are, "ls" what is there; names with spaces need quotes
+* "Permission denied" it belongs to somebody else or to the system: "ls -l" shows the rights, "sudo" does it as administrator; a script needs "chmod +x"
+* "Is a directory" the command works on files; for folders it often wants -r
+* "Directory not empty" rmdir only removes empty folders, "rm -r" removes the content too
+* "Device or resource busy" something is still using it: close the files of the stick, and leave its folder
+* "No space left on device" the disk is full: "df -h" shows which one, "du -h -d 1 . | sort -h" what fills it
+* "Read-only file system" nothing can be written there, for example on the medium VectraOS was started from
+* "Exec format error" this is not a program for this kind of computer
+* "Connection refused" the computer was reached, but nobody answers at this place
+* "Could not find the address" the name is wrong or the internet is not there: try "ip" and "ping"
+$ ls Nothing 2>&1 || echo "this went wrong"
+~ ls pwd chmod sudo df
+@How do I …? Files topic
+= Find, copy, rename, tidy up
+Each line is ready to be tried: change the names to yours.
+> find a file by a part of its name :: find . -iname "*letter*"
+> find files that were changed today :: find . -type f -mtime -1
+> find files that are larger than 10 megabytes :: find . -type f -size +10M
+> see how much space each folder needs :: du -h -d 1 . | sort -h
+> copy a folder with everything in it :: cp -a Documents Backup/
+> copy only what is new or has changed :: cp -ru Documents Backup/
+> rename a file :: mv a.tmp b.tmp
+>! rename many files at once :: for f in *.jpeg; do mv "$f" "${f%.jpeg}.jpg"; done
+> make several folders at once :: mkdir -p Projects/{plans,photos,bills}
+> make numbered folders :: mkdir -p Projects/day-{1..7}
+> copy all pictures into one folder :: find Downloads -name "*.png" -exec cp -t Pictures {} +
+> make a shortcut to a folder :: ln -sfn Documents/ papers
+> see the rights and the exact size of a file :: stat Documents/letter.txt
+>! copy a folder onto a USB stick :: cp -a Documents /run/media/STICK/
+>! let go of a USB stick before pulling it out :: umount /run/media/STICK
+>! see what is different in two folders :: diff -rq Documents Backup/Documents
+> find files that are there twice :: find . -type f -exec sha256sum {} + | sort | uniq -w 64 -D
+>! delete a folder and everything in it :: rm -r Folder
+>! delete old downloads (more than 90 days) :: find Downloads -type f -mtime +90 -delete
+~ find cp mv ln du rm
+@How do I …? Text topic
+= Search, replace, count, sort
+> find a word in all files of a folder :: grep -rn garden Documents
+> show the lines around a word as well :: grep -n -C 2 trees Documents/letter.txt
+> replace a word in a file :: sed -i 's/green/yellow/g' Documents/words.txt
+> count lines, words and letters :: wc Documents/letter.txt
+> sort lines and drop those that are there twice :: sort -u Documents/words.txt
+> count how often each line occurs :: sort Documents/words.txt | uniq -c | sort -rn
+> show only one column :: awk '{print $1}' Documents/numbers.txt
+> add up a column :: awk '{s += $2} END {print s}' Documents/numbers.txt
+> show lines 3 to 5 :: sed -n 3,5p Documents/letter.txt
+> number the lines :: cat -n Documents/letter.txt
+> remove empty lines :: sed '/^$/d' Documents/letter.txt
+> make everything small letters :: tr A-Z a-z < Documents/letter.txt
+> put all lines into one :: paste -sd ' ' Documents/words.txt
+> add a line at the end of a file :: echo "one more line" >> Documents/old.txt
+> show the end of a long file :: tail -n 20 Documents/letter.txt
+>! watch a file that is growing :: tail -f /tmp/vsysd.log
+>! see what is different in two files :: diff -u Documents/old.txt Documents/new.txt
+~ grep sed awk sort uniq cut tr diff
+@How do I …? The computer topic
+= Programs, memory, disks
+> see which programs are running :: ps aux
+>! end a program that hangs :: pkill -9 writer
+>! see what keeps the computer busy :: top
+> see how much memory is free :: free -h
+> see how full the disks are and how much space is left :: df -h
+> see which disks and sticks are there :: lsblk
+> see what is built into this computer :: lspci
+> see how long the computer has been running :: uptime
+> measure how long something takes :: time sleep 0.2
+>! stop something after ten seconds :: timeout 10 wget https://example.org/large.iso
+>! repeat a command every two seconds :: watch -n 2 free -h
+>! run something in the background, also when the terminal is closed :: nohup tar -czf all.tar.gz Documents &
+>! do something as administrator :: sudo edit /etc/hosts
+>! change my password :: passwd
+>! switch off, or start again :: poweroff
+> see the last messages of the system :: dmesg | tail -n 20
+> tell me when something long is done :: sleep 1; printf '\a'
+~ ps top kill free df lsblk sudo
+@How do I …? Internet topic
+= Addresses, downloads
+> see my address in the network :: ip
+>! see whether the internet works :: ping -c 3 example.org
+>! download a file :: wget https://example.org/file.zip
+>! go on with a download that stopped :: wget -c https://example.org/file.zip
+>! read a web page as plain text :: curl -s https://example.org | less
+>! find the address behind a name :: nslookup example.org
+> see which programs listen or are connected :: ss
+>! get a project from the internet :: git clone https://example.org/project.git
+~ ip ping wget curl ss git
+@How do I …? Archives, backups, numbers topic
+= Pack, check, calculate
+> pack a folder :: zip -qr papers.zip Documents
+> unpack an archive into a folder :: unzip -qo papers.zip -d unpacked
+> unpack a tar.gz archive :: tar -xzf Downloads/project.tar.gz -C Projects
+> look into an archive without unpacking it :: tar -tzf Downloads/project.tar.gz
+> make a backup with the date in its name :: tar -czf Backup/documents-$(date +%F).tar.gz Documents
+> see whether a download arrived complete :: sha256sum Downloads/data.bin
+> keep a file private :: chmod 600 Documents/letter.txt
+> make up a long random password :: tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 20; echo
+> calculate :: calc '12.5 * 3'
+> see the calendar of a year :: cal 2027
+> find out which day of the week a date was :: date -d 2026-01-01 +%A
+> see the prime factors of a number :: factor 2026
+~ zip unzip tar sha256sum calc

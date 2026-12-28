@@ -269,10 +269,11 @@ static u64 fsize(const char *p) {
     return stat(p, &s) ? 0 : (u64)s.st_size;
 }
 
-static const char *find_langs(void) {
-    static char p[300];
-    char b[8192];
-    if (fsize("/packs/langs.img")) return "/packs/langs.img";
+static const char *find_pack(const char *name) {
+    static char both[2][300];
+    char *p = both[*name == 'e'], b[8192];
+    snprintf(p, sizeof(both[0]), "/packs/%s", name);
+    if (fsize(p)) return p;
     int f = open("/proc/mounts", O_RDONLY);
     ssize_t n = f < 0 ? 0 : read(f, b, sizeof(b) - 1);
     if (f >= 0) close(f);
@@ -281,7 +282,7 @@ static const char *find_langs(void) {
     for (char *l = strtok_r(b, "\n", &s); l; l = strtok_r(NULL, "\n", &s)) {
         char dev[80], at[160], t[32];
         if (sscanf(l, "%79s %159s %31s", dev, at, t) == 3 && (!strcmp(t, "iso9660") || !strcmp(t, "vfat"))) {
-            snprintf(p, sizeof(p), "%s/packs/langs.img", at);
+            snprintf(p, sizeof(both[0]), "%s/packs/%s", at, name);
             if (fsize(p)) return p;
         }
     }
@@ -332,7 +333,7 @@ static void update(const struct vx_blkinfo *d) {
     errno = 0;
     if (!e || !r) fail("There is no VectraOS on this disk");
     char dev[64];
-    const char *langs = C.langs ? find_langs() : NULL;
+    const char *langs = C.langs ? find_pack("langs.img") : NULL;
     u64 sz = system_size(), lz = langs ? fsize(langs) : 0;
     snprintf(dev, sizeof(dev), "/dev/%s", r->name);
     mkdir(esp, 0755);
@@ -356,11 +357,19 @@ static void update(const struct vx_blkinfo *d) {
         errno = 0;
         fail("The start partition is not complete. Install VectraOS again");
     }
-    to_copy = sz + lz + 2 * MIB;
+    static char more[300];
+    const char *data = find_pack("extra.img");
+    if (data) snprintf(more, sizeof(more), "%s", data);
+    to_copy = sz + lz + fsize(more) + 2 * MIB;
     base = 0.02f;
     span = 0.94f;
     copying = "Copying the system";
     for (int i = 0; i < 4; i++) copy_new(F[i][0], F[i][1], 0);
+    if (*more) {  // the disk may be encrypted, so the new system puts it into its place
+        copy_new(more, "/run/esp/boot/extra.img", 0);
+        strcat(more, ".id");
+        copy_new(more, "/run/esp/boot/extra.id", 0);
+    }
     copy_new("/dev/system", "/run/esp/boot/system.img", sz);
     if (langs) {
         copying = "Copying the programming languages";
@@ -399,7 +408,7 @@ static void install(void) {
         update(&disk);
         return;
     }
-    const char *langs = C.langs ? find_langs() : NULL;
+    const char *langs = C.langs ? find_pack("langs.img") : NULL;
     u64 lz = langs ? fsize(langs) : 0;
     if (C.langs && !langs) fail("The language pack was not found on the start medium");
     if (size < lz + 700ull * MIB) fail("The disk is too small");
@@ -430,7 +439,10 @@ static void install(void) {
     base = 0.10f;
     span = 0.80f;
     u64 sz = system_size();
-    to_copy = sz + lz + 2 * MIB;
+    static char more[300];
+    const char *data = find_pack("extra.img");
+    if (data) snprintf(more, sizeof(more), "%s", data);
+    to_copy = sz + lz + fsize(more) + 2 * MIB;
     copying = "Copying the system";
     dirs(esp, "/EFI /EFI/BOOT /boot");
     for (int i = 0; i < 4; i++) copy(F[i][0], F[i][1], 0);
@@ -442,7 +454,12 @@ static void install(void) {
         km ? (int)strspn(km + 7, "abcdefghijklmnopqrstuvwxyz-") : 2, km ? km + 7 : "us");
     bootconf_text(conf, sizeof(conf), root);
     spit(esp, "/boot/limine.conf", conf, 0644);
-    dirs(target, "/dev /proc /sys /system /run /tmp /etc /home /root /var /packs /packs/lang");
+    dirs(target, "/dev /proc /sys /system /run /tmp /etc /home /root /var /packs /packs/lang /packs/extra");
+    if (*more) {
+        copy(more, "/run/target/packs/extra.img", 0);
+        strcat(more, ".id");
+        copy(more, "/run/target/packs/extra.img.id", 0);
+    }
     if (langs) {
         copying = "Copying the programming languages";
         copy(langs, "/run/target/packs/langs.img", 0);
@@ -525,7 +542,8 @@ static void install(void) {
 }
 
 // ---- boot configuration of the running system ---------------------------------------------------
-static int bootconf(const char *key, const char *val) {
+static bool own_esp(
+    char *t, size_t max) {  // mounts the start partition this system came from; T gets its configuration
     char cl[1024] = "", *id;
     int f = open("/proc/cmdline", O_RDONLY);
     if (f >= 0) {
@@ -534,25 +552,30 @@ static int bootconf(const char *key, const char *val) {
         close(f);
     }
     id = strstr(cl, "PARTUUID=");
-    if (!id) return 1;
+    if (!id) return false;
     id[strcspn(id, " \n")] = 0;
     int n;
     const struct vx_blkinfo *b = disks(&n);
     mkdir(esp, 0755);
-    static char t[16384], o[20000];
     for (int i = 0; i < n; i++) {
         if (memcmp(b[i].type_guid, T_ESP, 16)) continue;
         char dev[48];
         snprintf(dev, sizeof(dev), "/dev/%s", b[i].name);
         if (mount(dev, esp, "vfat", 0, NULL)) continue;
         f = open("/run/esp/boot/limine.conf", O_RDONLY);
-        ssize_t k = f < 0 ? 0 : read(f, t, sizeof(t) - 1);
+        ssize_t k = f < 0 ? 0 : read(f, t, max - 1);
         if (f >= 0) close(f);
         t[MAX(k, 0)] = 0;
-        if (!strstr(t, id)) {
-            umount(esp);
-            continue;
-        }
+        if (strstr(t, id)) return true;
+        umount(esp);
+    }
+    return false;
+}
+
+static int bootconf(const char *key, const char *val) {
+    static char t[16384], o[20000];
+    int f;
+    if (own_esp(t, sizeof(t))) {
         size_t w = 0;
         char *s;
         for (char *l = t, *e; l && *l; l = e) {
@@ -584,6 +607,21 @@ static int bootconf(const char *key, const char *val) {
         return r != 0;
     }
     return 1;
+}
+
+static int extra(void) {  // an update puts the data of the apps next to the system image; here it moves to its place
+    static char t[16384];
+    if (!own_esp(t, sizeof(t))) return 1;
+    int r = 1;
+    if (fsize("/run/esp/boot/extra.img") && fsize("/run/esp/boot/extra.id")) {
+        umount("/packs/extra");
+        unlink("/packs/extra.img.id");
+        copy_new("/run/esp/boot/extra.img", "/packs/extra.img", 0);
+        copy_new("/run/esp/boot/extra.id", "/packs/extra.img.id", 0);
+        r = 0;
+    }
+    umount(esp);
+    return r;
 }
 
 #define PACK "/packs/langs.img"
@@ -659,6 +697,10 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc == 4 && !strcmp(argv[1], "--bootconf")) return bootconf(argv[2], argv[3]);
+    if (argc == 2 && !strcmp(argv[1], "--extra") && !getuid()) {
+        umask(022);
+        return extra();
+    }
     if (argc == 2 && !strcmp(argv[1], "--packs") && !getuid()) {
         umask(022);
         packs();

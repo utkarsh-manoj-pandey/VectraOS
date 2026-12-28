@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drawing: anti-aliased paths, rounded rectangles, shadows, images. Everything is software, SSE2 at most, so it runs on
 // any x86-64.
-#include "aura.h"
+#include "proto.h"
 #include <emmintrin.h>
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
 #define STBI_NO_PIC
-#define STBI_NO_PSD
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #pragma GCC diagnostic push
@@ -115,7 +114,7 @@ void span_over(u32 *d, const u32 *s, int n, int a) {
 
 // ---- canvas -------------------------------------------------------------------------------------
 struct canvas canvas_for(u32 *px, int w, int h, int stride, float scale) {
-    return (struct canvas){ px, w, h, stride, scale, 0, 0, { 0, 0, w, h }, NULL };
+    return (struct canvas){ px, w, h, stride, scale, 0, 0, { 0, 0, w, h }, NULL, NULL };
 }
 
 // web pages place things anywhere: sums of two such numbers still fit an int
@@ -162,6 +161,10 @@ void clear(struct canvas *c, color col) {
         fill(c, R(-c->ox, -c->oy, c->w / c->s, c->h / c->s), col);
         return;
     }
+    if (c->rec) {
+        rec_add(c, (struct op){ .kind = OP_CLEAR, .a = col }, c->clip.y0, c->clip.y1, NULL, 0, NULL, 0, 0);
+        return;
+    }
     u32 v = premul(col);
     for (int y = c->clip.y0; y < c->clip.y1; y++) {
         u32 *d = c->px + (size_t)y * c->stride + c->clip.x0;
@@ -180,6 +183,10 @@ void fill(struct canvas *c, struct rect r, color col) {
         return;
     }
     struct box b = both(to_px(c, r), c->clip);
+    if (c->rec) {
+        if (b.x1 > b.x0) rec_add(c, (struct op){ .kind = OP_FILL, .r = r, .a = col }, b.y0, b.y1, NULL, 0, NULL, 0, 0);
+        return;
+    }
     u32 v = premul(col);
     for (int y = b.y0; y < b.y1; y++)
         if (b.x1 > b.x0) span_solid(c->px + (size_t)y * c->stride + b.x0, b.x1 - b.x0, v);
@@ -206,6 +213,11 @@ void round_grad(struct canvas *c, struct rect rc, float rad, color top, color bo
     }
     struct box b = to_px(c, rc), k = both(b, c->clip);
     if (k.x1 <= k.x0 || k.y1 <= k.y0) return;
+    if (c->rec) {
+        rec_add(c, (struct op){ .kind = OP_GRAD, .r = rc, .v = { rad }, .a = top, .b = bottom }, k.y0, k.y1, NULL, 0,
+            NULL, 0, 0);
+        return;
+    }
     float r = rr_radius(c, b, rad);
     int ri = (int)ceilf(r);
     u32 flat = premul(top);
@@ -253,6 +265,11 @@ void round_line(struct canvas *c, struct rect rc, float rad, float width, color 
     }
     struct box b = to_px(c, rc), k = both(b, c->clip);
     if (k.x1 <= k.x0 || k.y1 <= k.y0) return;
+    if (c->rec) {
+        rec_add(
+            c, (struct op){ .kind = OP_LINE, .r = rc, .v = { rad, width }, .a = col }, k.y0, k.y1, NULL, 0, NULL, 0, 0);
+        return;
+    }
     float r = rr_radius(c, b, rad), w = MAX(1, roundf(width * c->s)), ri = MAX(r - w, 0);
     u32 v = premul(col);
     struct box in = { b.x0 + (int)w, b.y0 + (int)w, b.x1 - (int)w, b.y1 - (int)w };
@@ -296,6 +313,11 @@ void shadow(struct canvas *c, struct rect rc, float rad, float blur, float dy, c
     int m = (int)(sg * 3) + 1, w = b.x1 - b.x0, h = b.y1 - b.y0;
     struct box k = both((struct box){ b.x0 - m, b.y0 - m, b.x1 + m, b.y1 + m }, c->clip);
     if (k.x1 <= k.x0 || k.y1 <= k.y0) return;
+    if (c->rec) {
+        rec_add(c, (struct op){ .kind = OP_SHADOW, .r = rc, .v = { rad, blur, dy }, .a = col }, k.y0, k.y1, NULL, 0,
+            NULL, 0, 0);
+        return;
+    }
     int n = k.x1 - k.x0;
     if (n > tx_cap) {
         tx_cap = n + 256;
@@ -384,14 +406,44 @@ void p_begin(struct canvas *c) {
     pt.c = c;
 }
 
+static _Thread_local struct {
+    void (*fn)(void *arg, char op, const float *xy);
+    void *arg;
+    bool open;
+} rec;
+
+void p_record(void (*fn)(void *arg, char op, const float *xy), void *arg) {
+    rec.fn = fn;
+    rec.arg = arg;
+    rec.open = false;
+}
+
+static bool record(char op, float a, float b, float c, float d, float x, float y) {
+    if (!rec.fn) return false;
+    if (op == 'L' && !rec.open) op = 'M';
+    rec.fn(rec.arg, op, op == 'C' ? (float[]){ a, b, c, d, x, y } : (float[]){ x, y });
+    rec.open = true;
+    pt.x = x;
+    pt.y = y;
+    return true;
+}
+
 void p_move(float x, float y) {
+    if (record('M', 0, 0, 0, 0, x, y)) return;
     sub_new();
     add(x, y);
 }
 
-void p_line(float x, float y) { add(x, y); }
+void p_line(float x, float y) {
+    if (!record('L', 0, 0, 0, 0, x, y)) add(x, y);
+}
 
 void p_close(void) {
+    if (rec.fn) {
+        rec.fn(rec.arg, 'Z', NULL);
+        rec.open = false;
+        return;
+    }
     if (pt.ns && pt.n > pt.sub[pt.ns - 1]) {
         float *f = pt.p + pt.sub[pt.ns - 1] * 2;
         add(f[0] / pt.c->s - pt.c->ox, f[1] / pt.c->s - pt.c->oy);
@@ -399,6 +451,7 @@ void p_close(void) {
 }
 
 void p_cubic(float x1, float y1, float x2, float y2, float x, float y) {
+    if (record('C', x1, y1, x2, y2, x, y)) return;
     float x0 = pt.x, y0 = pt.y,
           len = (hypotf(x1 - x0, y1 - y0) + hypotf(x2 - x1, y2 - y1) + hypotf(x - x2, y - y2)) * pt.c->s;
     int n = (int)clampf(sqrtf(len) * 1.6f, 3, 96);
@@ -414,6 +467,18 @@ void p_quad(float x1, float y1, float x, float y) {
 }
 
 void p_arc(float cx, float cy, float rx, float ry, float from, float to) {
+    if (rec.fn) {
+        int n = MAX(1, (int)ceilf(fabsf(to - from) / ((float)M_PI / 2) - 1e-3f));
+        float d = (to - from) / n, k = 4 / 3.0f * tanf(d / 4), x = cx + cosf(from) * rx, y = cy + sinf(from) * ry;
+        if (!rec.open || hypotf(x - pt.x, y - pt.y) > 1e-3f) p_line(x, y);
+        for (int i = 0; i < n; i++) {
+            float a = from + d * i, b = a + d;
+            p_cubic(cx + (cosf(a) - k * sinf(a)) * rx, cy + (sinf(a) + k * cosf(a)) * ry,
+                cx + (cosf(b) + k * sinf(b)) * rx, cy + (sinf(b) - k * cosf(b)) * ry, cx + cosf(b) * rx,
+                cy + sinf(b) * ry);
+        }
+        return;
+    }
     int n = (int)clampf(fabsf(to - from) * sqrtf(MAX(rx, ry) * pt.c->s) * 1.5f, 4, 200);
     for (int i = 0; i <= n; i++) {
         float a = from + (to - from) * i / n, x = cx + cosf(a) * rx, y = cy + sinf(a) * ry;
@@ -575,6 +640,18 @@ static struct box bounds(float grow) {
 static void fill_path(const struct paint *p) {
     if (!pt.n || pt.c->sink) return;
     struct box b = bounds(0);
+    if (pt.c->rec) {
+        if (b.x1 <= b.x0) return;
+        struct op o = { .kind = OP_PATH,
+            .n = pt.n,
+            .ns = pt.ns,
+            .stride = p->grad | p->evenodd << 1,
+            .a = p->a,
+            .b = p->b,
+            .v = { p->x0, p->y0, p->dx, p->dy } };
+        rec_add(pt.c, o, b.y0, b.y1, pt.p, pt.n * 2 * sizeof(float), pt.sub, pt.ns * sizeof(int), 0);
+        return;
+    }
     for (int y = b.y0; y < b.y1; y += BAND) {
         struct box k = { b.x0, y, b.x1, MIN(b.y1, y + BAND) };
         if (k.x1 <= k.x0 || !acc_for(k)) return;
@@ -642,6 +719,8 @@ static void no_doubles(void) {  // the same point twice has no direction, which 
     pt.n = n;
 }
 
+static void stroke(float r, u32 col);
+
 void p_stroke(float width, color col) {
     if (!pt.n) return;
     if (pt.c->sink) {
@@ -649,9 +728,18 @@ void p_stroke(float width, color col) {
         return;
     }
     no_doubles();
-    float r = MAX(width * pt.c->s, 0.7f) / 2;
+    stroke(MAX(width * pt.c->s, 0.7f) / 2, premul(col));
+}
+
+static void stroke(float r, u32 col) {
     struct box b = bounds(r + 1);
-    struct paint pa = { .a = premul(col) };
+    if (pt.c->rec) {
+        if (b.x1 > b.x0)
+            rec_add(pt.c, (struct op){ .kind = OP_STROKE, .n = pt.n, .ns = pt.ns, .a = col, .v = { r } }, b.y0, b.y1,
+                pt.p, pt.n * 2 * sizeof(float), pt.sub, pt.ns * sizeof(int), 0);
+        return;
+    }
+    struct paint pa = { .a = col };
     int seg = (int)clampf(6 + r * 1.5f, 8, 40);
     for (int y = b.y0; y < b.y1; y += BAND) {
         struct box k = { b.x0, y, b.x1, MIN(b.y1, y + BAND) };
@@ -695,11 +783,13 @@ void p_stroke(float width, color col) {
     }
 }
 
-void p_dash(float on, float off) {
+void p_dash(float on, float off) { p_dashes((float[]){ on, off }, 2); }
+
+void p_dashes(const float *v, int nv) {
     float s = pt.c->s;
-    on *= s;
-    off *= s;
-    if (on <= 0 || off <= 0 || pt.n < 2) return;
+    for (int i = 0; i < nv; i++)
+        if (v[i] * s <= 0) return;
+    if (nv < 2 || nv & 1 || pt.n < 2) return;
     float *p = malloc(pt.n * 2 * sizeof(*p));
     int n = pt.n, ns = pt.ns, *sub = malloc(ns * sizeof(*sub));
     memcpy(p, pt.p, n * 2 * sizeof(*p));
@@ -710,8 +800,8 @@ void p_dash(float on, float off) {
     p_begin(&flat);
     for (int i = 0; i < ns; i++) {
         int e = i + 1 < ns ? sub[i + 1] : n;
-        float left = on;
-        bool pen = true;
+        float left = v[0] * s;
+        int k = 0;
         if (e > sub[i]) p_move(p[sub[i] * 2], p[sub[i] * 2 + 1]);
         for (int j = sub[i]; j + 1 < e && pt.n < 200000; j++) {
             float x = p[j * 2], y = p[j * 2 + 1], dx = p[j * 2 + 2] - x, dy = p[j * 2 + 3] - y, l = hypotf(dx, dy),
@@ -720,14 +810,14 @@ void p_dash(float on, float off) {
             while (l - at > left) {
                 at += left;
                 float px = x + dx * at / l, py = y + dy * at / l;
-                if (pen) p_line(px, py);
-                else p_move(px, py);
-                pen = !pen;
-                left = pen ? on : off;
+                if (k & 1) p_move(px, py);
+                else p_line(px, py);
+                k = (k + 1) % nv;
+                left = v[k] * s;
                 if (pt.n > 200000) break;
             }
             left -= l - at;
-            if (pen) p_line(x + dx, y + dy);
+            if (!(k & 1)) p_line(x + dx, y + dy);
         }
     }
     pt.c = c;
@@ -920,7 +1010,7 @@ void p_svg(const char *d, float ox, float oy, float k) {
 // ---- images -------------------------------------------------------------------------------------
 struct image *image_new(int w, int h) {
     if (w < 1 || h < 1 || (long)w * h > 200000000L) return NULL;
-    struct image *m = malloc(sizeof(*m));
+    struct image *m = calloc(1, sizeof(*m));
     if (!m) return NULL;
     m->w = w;
     m->h = h;
@@ -932,18 +1022,28 @@ struct image *image_new(int w, int h) {
     return m;
 }
 
+static _Thread_local struct rec *recording;  // a picture that is freed now may still have to be painted
+
 void image_free(struct image *m) {
-    if (m) {
-        free(m->px);
-        free(m);
+    if (!m) return;
+    struct rec *k = recording;
+    if (k) {
+        if (k->nown == k->cown) {
+            k->cown = k->cown * 2 + 16;
+            k->own = realloc(k->own, k->cown * sizeof(*k->own));
+        }
+        k->own[k->nown++] = m;
+        return;
     }
+    free(m->px);
+    free(m);
 }
 
 struct canvas image_canvas(struct image *m, float scale) { return canvas_for(m->px, m->w, m->h, m->w, scale); }
 
 static struct image *from_rgba(u8 *p, int w, int h) {
     if (!p) return NULL;
-    struct image *m = malloc(sizeof(*m));
+    struct image *m = calloc(1, sizeof(*m));
     m->w = w;
     m->h = h;
     m->px = (u32 *)p;
@@ -1005,7 +1105,8 @@ struct image *image_turn(const struct image *m, int o) {
 }
 
 // how the camera was held: the entry 0x112 in the first list of a photo's Exif part
-static int exif_turn(const u8 *d, size_t n) {
+int exif_turn(const void *data, size_t n) {
+    const u8 *d = data;
     if (n < 20 || d[0] != 0xFF || d[1] != 0xD8) return 1;
     for (size_t i = 2; i + 4 < n && d[i] == 0xFF;) {
         u8 k = d[i + 1];
@@ -1033,12 +1134,32 @@ static int exif_turn(const u8 *d, size_t n) {
     return 1;
 }
 
+bool (*image_more)(const void *, size_t, int *, int *, struct image **);
+
+bool image_size(const void *d, size_t n, int *w, int *h) {
+    int k;
+    if (n > INT_MAX) return false;
+    if (!stbi_info_from_memory(d, n, w, h, &k)) return image_more && image_more(d, n, w, h, NULL);
+    if (exif_turn(d, n) > 4) k = *w, *w = *h, *h = k;
+    return true;
+}
+
 struct image *image_decode(const void *d, size_t n) {
-    int w, h, k;
-    if (n > INT_MAX || !stbi_info_from_memory(d, n, &w, &h, &k) || (long)w * h > 100000000L) return NULL;
-    struct image *m = from_rgba(stbi_load_from_memory(d, n, &w, &h, &k, 4), w, h);
-    int o = m ? exif_turn(d, n) : 1;
-    if (o > 1) {
+    int w, h, k, o;
+    struct image *m = NULL;
+    if (n > INT_MAX) return NULL;
+    if (!stbi_info_from_memory(d, n, &w, &h, &k)) return image_more && image_more(d, n, &w, &h, &m) ? m : NULL;
+    if ((long)w * h > 100000000L) return NULL;
+    struct pixin *j = pixin_open(d, n, 1);
+    if (j) {
+        m = image_rows(pixin_w(j), pixin_h(j), pixin_w(j), pixin_h(j), (bool (*)(void *, u32 *))pixin_row, j);
+        o = pixin_turn(j);
+        pixin_close(j);
+    } else {
+        m = from_rgba(stbi_load_from_memory(d, n, &w, &h, &k, 4), w, h);
+        o = m ? exif_turn(d, n) : 1;
+    }
+    if (m && o > 1) {
         struct image *t = image_turn(m, o);
         if (t) {
             image_free(m);
@@ -1144,36 +1265,40 @@ static void weights(int from, int to, int **idx, float **wt, int *cnt) {
     }
 }
 
-struct image *image_scaled(const struct image *m, int w, int h) {
+// SW x SH pixels that come row by row, made W x H; in memory are only the rows that count for one row of the result
+struct image *image_rows(int sw, int sh, int w, int h, bool (*next)(void *, u32 *), void *arg) {
     struct image *o = image_new(w, h);
-    if (!o || !m->w || !m->h) return o;
-    int *ix, *iy, nx, ny;
-    float *wx, *wy, *row = malloc((size_t)w * 4 * sizeof(float)), *tmp = malloc((size_t)w * 4 * sizeof(float));
-    weights(m->w, w, &ix, &wx, &nx);
-    weights(m->h, h, &iy, &wy, &ny);
-    float **cache = calloc(ny, sizeof(*cache));
-    int *have = malloc(ny * sizeof(int));
-    for (int i = 0; i < ny; i++) {
-        cache[i] = malloc((size_t)w * 4 * sizeof(float));
-        have[i] = -1;
+    if (!o || !sw || !sh) return o;
+    if (w == sw && h == sh) {
+        for (int y = 0; y < h; y++) next(arg, o->px + (size_t)y * w);
+        return o;
     }
+    int *ix, *iy, nx, ny, at = -1;  // at: the last row that was read
+    u32 *in = calloc(sw, 4);
+    float *wx, *wy, *row = malloc((size_t)w * 4 * sizeof(float));
+    weights(sw, w, &ix, &wx, &nx);
+    weights(sh, h, &iy, &wy, &ny);
+    float *cache = malloc((size_t)w * ny * 4 * sizeof(float));
+    int *have = malloc(ny * sizeof(int));
+    for (int i = 0; i < ny; i++) have[i] = -1;
+    if (!in || !row || !cache || !have) h = 0;
     for (int y = 0; y < h; y++) {
         memset(row, 0, (size_t)w * 4 * sizeof(float));
         for (int j = 0; j < ny; j++) {
             float k = wy[y * ny + j];
             if (k == 0) continue;
-            int sy = CLAMP(iy[y] + j, 0, m->h - 1), slot = sy % ny;
-            float *l = cache[slot];
+            int sy = CLAMP(iy[y] + j, 0, sh - 1), slot = sy % ny;
+            float *l = cache + (size_t)slot * w * 4;
             if (have[slot] != sy) {  // scale this source row horizontally once
                 have[slot] = sy;
-                const u32 *s = m->px + (size_t)sy * m->w;
+                for (; at < sy; at++) next(arg, in);
                 for (int x = 0; x < w; x++) {
                     __m128 v = _mm_setzero_ps();
                     __m128i z = _mm_setzero_si128();
                     for (int i = 0; i < nx; i++) {
                         float q = wx[x * nx + i];
                         if (q == 0) continue;
-                        __m128i p = _mm_cvtsi32_si128(s[CLAMP(ix[x] + i, 0, m->w - 1)]);
+                        __m128i p = _mm_cvtsi32_si128(in[CLAMP(ix[x] + i, 0, sw - 1)]);
                         v = _mm_add_ps(v,
                             _mm_mul_ps(
                                 _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(p, z), z)), _mm_set1_ps(q)));
@@ -1193,16 +1318,23 @@ struct image *image_scaled(const struct image *m, int w, int h) {
             d[x] = _mm_cvtsi128_si32(v);
         }
     }
-    for (int i = 0; i < ny; i++) free(cache[i]);
-    free(cache);
-    free(have);
-    free(ix);
-    free(iy);
-    free(wx);
-    free(wy);
-    free(row);
-    free(tmp);
+    free(in), free(cache), free(have), free(ix), free(iy), free(wx), free(wy), free(row);
     return o;
+}
+
+struct from {
+    const struct image *m;
+    int y;
+};
+
+static bool image_next(void *a, u32 *row) {
+    struct from *f = a;
+    memcpy(row, f->m->px + (size_t)f->y++ * f->m->w, (size_t)f->m->w * 4);
+    return true;
+}
+
+struct image *image_scaled(const struct image *m, int w, int h) {
+    return image_rows(m->w, m->h, w, h, image_next, &(struct from){ .m = m });
 }
 
 static void box_line(const u32 *s, u32 *d, int n, int step, int r) {  // running average over 2r+1 pixels
@@ -1238,9 +1370,21 @@ void image_blur(struct image *m, int r) {
     free(t);
 }
 
+static u64 pixels_sum(const u32 *px, int stride, int x0, int y0, int x1, int y1) {
+    u64 h = (u64)(x1 - x0) << 32 | (u32)(y1 - y0);
+    for (int y = y0; y < y1; y++) h = hash_bytes(px + (size_t)y * stride + x0, (size_t)(x1 - x0) * 4, h);
+    return h;
+}
+
 void blit(struct canvas *c, const u32 *px, int w, int h, int stride, int dx, int dy, int a) {
     if (c->sink) return;
     struct box k = both((struct box){ dx, dy, dx + w, dy + h }, c->clip);
+    if (c->rec) {
+        if (k.x1 <= k.x0) return;
+        struct op o = { .kind = OP_BLIT, .n = dx, .ns = dy, .w = w, .h = h, .stride = stride, .a = a, .p = px };
+        rec_add(c, o, k.y0, k.y1, NULL, 0, NULL, 0, pixels_sum(px, stride, k.x0 - dx, k.y0 - dy, k.x1 - dx, k.y1 - dy));
+        return;
+    }
     for (int y = k.y0; y < k.y1; y++)
         if (k.x1 > k.x0)
             span_over(
@@ -1261,6 +1405,17 @@ void draw_image(struct canvas *c, const struct image *m, struct rect rc, float r
     if ((w * 2 < m->w || h * 2 < m->h) && (long)w * h < 4000000) {
         t = image_scaled(m, w, h);
         m = t ? t : m;
+    }
+    if (c->rec) {
+        // the part of the picture that can be seen
+        int x0 = CLAMP((int)((long)(k.x0 - b.x0) * m->w / w) - 1, 0, m->w),
+            x1 = CLAMP((int)((long)(k.x1 - b.x0) * m->w / w) + 3, 0, m->w),
+            y0 = CLAMP((int)((long)(k.y0 - b.y0) * m->h / h) - 1, 0, m->h),
+            y1 = CLAMP((int)((long)(k.y1 - b.y0) * m->h / h) + 3, 0, m->h);
+        struct op o = { .kind = OP_IMAGE, .r = rc, .v = { rad, al }, .w = m->w, .h = m->h, .p = m->px };
+        rec_add(c, o, k.y0, k.y1, NULL, 0, NULL, 0, pixels_sum(m->px, m->w, x0, y0, x1, y1));
+        image_free(t);
+        return;
     }
     float r = rad > 0 ? rr_radius(c, b, rad) : 0;
     int ri = (int)ceilf(r);
@@ -1367,21 +1522,45 @@ static void turn_glyph(
     (void)t;
 }
 
+static void turn_pixels(struct canvas *to, const struct turn *t, const struct image *m, struct rect r, struct rect seen,
+    float al, float len, struct box b);
+
+static void turn_placed(
+    struct sink *k, struct canvas *c, const struct image *m, const float *q, const float *seen, float al) {
+    struct turn *t = (struct turn *)k;
+    float p[14];
+    (void)c;
+    for (int i = 0; i < (seen ? 7 : 3); i++) {
+        const float *f = i < 3 ? q + i * 2 : seen + (i - 3) * 2;
+        p[i * 2] = t->a * f[0] + t->c * f[1] + t->x;
+        p[i * 2 + 1] = t->b * f[0] + t->d * f[1] + t->y;
+    }
+    t->to->sink->placed(t->to->sink, t->to, m, p, seen ? p + 6 : NULL, al);
+}
+
 static void turn_picture(struct sink *k, struct canvas *c, const struct image *m, struct rect r, float al) {
     struct turn *t = (struct turn *)k;
     float det = t->a * t->d - t->b * t->c;
     if (r.w < 0.5f || r.h < 0.5f || fabsf(det) < 1e-6f) return;
-    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-    (void)c;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, l = MAX(r.x, c->clip.x0), o_ = MAX(r.y, c->clip.y0);
+    struct rect seen = R(l, o_, MIN(r.x + r.w, c->clip.x1) - l, MIN(r.y + r.h, c->clip.y1) - o_);
+    if (seen.w < 0.5f || seen.h < 0.5f) return;
+    if (k->placed) {
+        float q[6] = { r.x, r.y, r.x + r.w, r.y, r.x, r.y + r.h },
+              v[8] = { l, o_, l + seen.w, o_, l + seen.w, o_ + seen.h, l, o_ + seen.h };
+        turn_placed(k, c, m, q, seen.w < r.w - 0.01f || seen.h < r.h - 0.01f ? v : NULL, al);
+        return;
+    }
+    if (!m->px) return;
     for (int i = 0; i < 4; i++) {
-        float x = r.x + (i & 1 ? r.w : 0), y = r.y + (i & 2 ? r.h : 0), u = t->a * x + t->c * y + t->x,
+        float x = seen.x + (i & 1 ? seen.w : 0), y = seen.y + (i & 2 ? seen.h : 0), u = t->a * x + t->c * y + t->x,
               v = t->b * x + t->d * y + t->y;
         x0 = MIN(x0, u);
         x1 = MAX(x1, u);
         y0 = MIN(y0, v);
         y1 = MAX(y1, v);
     }
-    if (t->to->sink) {  // a file wants a picture of its own, as sharp as the original
+    if (t->to->sink) {  // turned once more
         float q = clampf(m->w / r.w, 0.25f, 4);
         if ((x1 - x0) * q * (y1 - y0) * q > 2e7f) q = sqrtf(2e7f / ((x1 - x0) * (y1 - y0)));
         struct image *o = image_new(ceilf((x1 - x0) * q), ceilf((y1 - y0) * q));
@@ -1395,6 +1574,7 @@ static void turn_picture(struct sink *k, struct canvas *c, const struct image *m
         z.d *= q;
         z.x = (z.x - x0) * q;
         z.y = (z.y - y0) * q;
+        z.k.placed = NULL;
         turn_picture(&z.k, c, m, r, 1);
         struct canvas f = turn_flat(t, c);
         draw_image(&f, o, R(x0, y0, x1 - x0, y1 - y0), 0, al);
@@ -1409,13 +1589,27 @@ static void turn_picture(struct sink *k, struct canvas *c, const struct image *m
     }
     struct canvas *to = t->to;
     struct box b = both((struct box){ px_at(x0) - 1, px_at(y0) - 1, px_at(x1) + 1, px_at(y1) + 1 }, to->clip);
+    if (to->rec) {
+        float way[] = { t->a, t->b, t->c, t->d, t->x, t->y, len, seen.x, seen.y, seen.w, seen.h };
+        struct op o = { .kind = OP_TURN, .r = r, .v = { al }, .w = m->w, .h = m->h, .p = m->px };
+        if (b.x1 > b.x0)
+            rec_add(to, o, b.y0, b.y1, way, sizeof(way), NULL, 0, pixels_sum(m->px, m->w, 0, 0, m->w, m->h));
+    } else turn_pixels(to, t, m, r, seen, al, len, b);
+    image_free(small);
+}
+
+static void turn_pixels(struct canvas *to, const struct turn *t, const struct image *m, struct rect r, struct rect seen,
+    float al, float len, struct box b) {
+    float det = t->a * t->d - t->b * t->c;
     int a = (int)(clampf(al, 0, 1) * 255 + 0.5f);
     float ia = t->d / det, ib = -t->b / det, ic = -t->c / det, id = t->a / det, sx = m->w / r.w, sy = m->h / r.h;
     for (int y = b.y0; y < b.y1; y++)
         for (int x = b.x0; x < b.x1; x++) {
-            float u = x + 0.5f - t->x, v = y + 0.5f - t->y, px = ia * u + ic * v - r.x, py = ib * u + id * v - r.y,
-                  e = MIN(MIN(px, r.w - px), MIN(py, r.h - py)) * len + 0.5f;
+            float u = x + 0.5f - t->x, v = y + 0.5f - t->y, px = ia * u + ic * v, py = ib * u + id * v,
+                  e = MIN(MIN(px - seen.x, seen.x + seen.w - px), MIN(py - seen.y, seen.y + seen.h - py)) * len + 0.5f;
             if (e <= 0) continue;
+            px -= r.x;
+            py -= r.y;
             float fx = clampf(px * sx - 0.5f, 0, m->w - 1), fy = clampf(py * sy - 0.5f, 0, m->h - 1);
             int ix = (int)fx, iy = (int)fy, jx = MIN(ix + 1, m->w - 1), jy = MIN(iy + 1, m->h - 1);
             u32 tx = (fx - ix) * 255, ty = (fy - iy) * 255;
@@ -1425,13 +1619,13 @@ static void turn_picture(struct sink *k, struct canvas *c, const struct image *m
             u32 *d = to->px + (size_t)y * to->stride + x;
             *d = over(*d, scale8(s, (u32)(MIN(e, 1) * a + 0.5f)));
         }
-    image_free(small);
 }
 
 struct canvas turned(struct canvas *c, struct turn *t, struct rect r, float deg, bool mx, bool my) {
     float w = deg * (float)M_PI / 180, co = cosf(w), si = sinf(w), sx = mx ? -1 : 1, sy = my ? -1 : 1,
           x = (r.x + r.w / 2 + c->ox) * c->s, y = (r.y + r.h / 2 + c->oy) * c->s;
-    *t = (struct turn){ .k = { turn_path, turn_stroke, turn_glyph, turn_picture },
+    *t = (struct turn){ .k = { turn_path, turn_stroke, turn_glyph, turn_picture,
+                            c->sink && c->sink->placed ? turn_placed : NULL },
         .to = c,
         .a = co * sx,
         .b = si * sx,
@@ -1441,7 +1635,166 @@ struct canvas turned(struct canvas *c, struct turn *t, struct rect r, float deg,
     t->y = y - t->b * x - t->d * y;
     struct canvas k = *c;
     k.px = NULL;
+    k.rec = NULL;
     k.sink = &t->k;
     k.clip = (struct box){ -200000, -200000, 200000, 200000 };
     return k;
+}
+
+// ---- writing down what is drawn -----------------------------------------------------------------
+bool rec_painting;
+
+static inline u64 rotl(u64 v, int n) { return v << n | v >> (64 - n); }
+
+u64 hash_bytes(const void *d, size_t n, u64 h) {
+    const u64 K = 0x9E3779B185EBCA87ull, L = 0xC2B2AE3D27D4EB4Full;
+    const u8 *p = d;
+    u64 w[4], a = h + K + L, b = h + L, c = h, e = h - K, z = h ^ n * K;
+    if (n >= 32) {
+        for (; n >= 32; n -= 32, p += 32) {
+            memcpy(w, p, 32);
+            a = rotl(a + w[0] * L, 31) * K;
+            b = rotl(b + w[1] * L, 31) * K;
+            c = rotl(c + w[2] * L, 31) * K;
+            e = rotl(e + w[3] * L, 31) * K;
+        }
+        z ^= rotl(a, 1) + rotl(b, 7) + rotl(c, 12) + rotl(e, 18);
+    }
+    for (; n;) {
+        size_t k = MIN(n, 8);
+        w[0] = 0;
+        memcpy(w, p, k);
+        z = (z ^ w[0]) * L;
+        z ^= z >> 29;
+        p += k;
+        n -= k;
+    }
+    z = (z ^ z >> 33) * K;
+    return z ^ z >> 29;
+}
+
+static void rec_reset(struct rec *k) {
+    struct rec *was = recording;
+    recording = NULL;
+    for (int i = 0; i < k->nown; i++) image_free(k->own[i]);
+    recording = was;
+    k->n = k->nown = 0;
+}
+
+struct canvas rec_begin(struct rec *k, int w, int h, float scale) {
+    struct canvas c = canvas_for(NULL, w, h, w, scale);
+    rec_reset(k);
+    c.rec = recording = k;
+    return c;
+}
+
+void rec_end(struct rec *k) {
+    recording = NULL;
+    rec_reset(k);
+    if (k->cap > 256 << 10) {
+        free(k->b);
+        k->b = NULL;
+        k->cap = 0;
+    }
+}
+
+void rec_add(
+    struct canvas *c, struct op o, float y0, float y1, const void *a, size_t na, const void *b, size_t nb, u64 seed) {
+    struct rec *k = c->rec;
+    o.y0 = MAX((int)floorf(clampf(y0, -1e8f, 1e8f)), c->clip.y0);
+    o.y1 = MIN((int)ceilf(clampf(y1, -1e8f, 1e8f)), c->clip.y1);
+    if (o.y1 <= o.y0 || c->clip.x1 <= c->clip.x0) return;
+    if (o.kind == OP_CLEAR && c->clip.x0 <= 0 && c->clip.y0 <= 0 && c->clip.x1 >= c->w && c->clip.y1 >= c->h)
+        rec_reset(k);
+    o.clip = c->clip;
+    o.s = c->s;
+    o.ox = c->ox;
+    o.oy = c->oy;
+    size_t n = sizeof(o) + ((na + 7) & ~7ul) + ((nb + 7) & ~7ul);
+    if (k->n + n > k->cap) {
+        k->cap = MAX(k->cap + k->cap / 2, k->n + n + 8192);
+        k->b = realloc(k->b, k->cap);
+        if (!k->b) exit(1);
+    }
+    o.len = n;
+    u64 h = hash_bytes(&o.kind, offsetof(struct op, p) - offsetof(struct op, kind), seed);
+    if (na) h = hash_bytes(a, na, h);
+    if (nb) h = hash_bytes(b, nb, h);
+    o.hash = h;
+    u8 *d = k->b + k->n;
+    memcpy(d, &o, sizeof(o));
+    if (na) memcpy(d + sizeof(o), a, na);
+    if (nb) memcpy(d + sizeof(o) + ((na + 7) & ~7ul), b, nb);
+    k->n += n;
+}
+
+#define EACH_OP(k, o)                                                                                  \
+    for (const struct op *o = (const void *)(k)->b, *end_ = (const void *)((k)->b + (k)->n); o < end_; \
+        o = (const void *)((const u8 *)o + o->len))
+
+u64 rec_sum(const struct rec *k, int y0, int y1) {
+    u64 h = 1;
+    if (!k->n) return 0;
+    EACH_OP(k, o)
+    if (o->y0 < y1 && o->y1 > y0) h = (rotl(h, 23) ^ o->hash) * 0x9E3779B185EBCA87ull;
+    return h | 1;
+}
+
+void draw_call(
+    struct canvas *c, struct rect r, void (*fn)(struct canvas *, const void *), const void *arg, size_t n, u64 news) {
+    struct box b = to_px(c, r);
+    if (c->sink) return;
+    if (!c->rec) fn(c, arg);
+    else
+        rec_add(c, (struct op){ .kind = OP_CALL, .n = n, .p = (const void *)fn }, b.y0 - 1, b.y1 + 1, arg, n, NULL, 0,
+            news ^ (uintptr_t)fn);
+}
+
+// px: the rows from y0 to y1 of a picture with w x h pixels
+void rec_paint(const struct rec *k, u32 *px, int w, int h, int y0, int y1) {
+    struct canvas all = canvas_for((u32 *)((uintptr_t)px - (uintptr_t)y0 * w * 4), w, h, w, 1);
+    rec_painting = true;
+    EACH_OP(k, o) {
+        if (o->y0 >= y1 || o->y1 <= y0) continue;
+        struct canvas c = all;
+        c.clip = both(o->clip, (struct box){ 0, y0, w, y1 });
+        if (c.clip.y1 <= c.clip.y0 || c.clip.x1 <= c.clip.x0) continue;
+        c.s = o->s;
+        c.ox = o->ox;
+        c.oy = o->oy;
+        const void *a = o + 1, *b = (const u8 *)a + o->n * 2 * sizeof(float);
+        struct image m = { o->w, o->h, (u32 *)o->p };
+        switch (o->kind) {
+        case OP_CLEAR: clear(&c, o->a); break;
+        case OP_FILL: fill(&c, o->r, o->a); break;
+        case OP_GRAD: round_grad(&c, o->r, o->v[0], o->a, o->b); break;
+        case OP_LINE: round_line(&c, o->r, o->v[0], o->v[1], o->a); break;
+        case OP_SHADOW: shadow(&c, o->r, o->v[0], o->v[1], o->v[2], o->a); break;
+        case OP_PATH:
+        case OP_STROKE: {
+            struct path was = pt;
+            pt = (struct path){ (float *)a, o->n, o->n, (int *)b, o->ns, o->ns, &c, 0, 0 };
+            if (o->kind == OP_STROKE) stroke(o->v[0], o->a);
+            else
+                fill_path(&(struct paint){
+                    o->a, o->b, o->stride & 1, o->v[0], o->v[1], o->v[2], o->v[3], (o->stride & 2) != 0 });
+            pt = was;
+            break;
+        }
+        case OP_BLIT: blit(&c, o->p, o->w, o->h, o->stride, o->n, o->ns, o->a); break;
+        case OP_IMAGE: draw_image(&c, &m, o->r, o->v[0], o->v[1]); break;
+        case OP_TURN: {
+            const float *q = a;
+            struct turn t = { .a = q[0], .b = q[1], .c = q[2], .d = q[3], .x = q[4], .y = q[5] };
+            struct box z = c.clip;
+            z.y0 = MAX(z.y0, o->y0);
+            z.y1 = MIN(z.y1, o->y1);
+            turn_pixels(&c, &t, &m, o->r, R(q[7], q[8], q[9], q[10]), o->v[0], q[6], z);
+            break;
+        }
+        case OP_TEXT: text_n(&c, o->ns, o->v[0], o->v[1], o->v[2], a, o->n, o->a); break;
+        case OP_CALL: ((void (*)(struct canvas *, const void *))(uintptr_t)o->p)(&c, a); break;
+        }
+    }
+    rec_painting = false;
 }

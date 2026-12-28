@@ -116,11 +116,14 @@ struct edit {
     int kind;
     double last;
     const struct lang *lang;
+    // more words for the completion, separated by spaces: all, or what may stand after "OF."
+    const char *(*words)(struct edit *e, const char *of, int n);
     int hl_ok, rev, spaced;
     struct scroll sc;
-    float sx, wrap_w, size;
+    float sx, wrap_w, size, map;  // map: width of the small map beside the text, 0 = none
     int font, tab;
     bool wrap, nums, ro, spaces, crlf, code, complete, reveal, plain;
+    int enc;  // ENC_…: how the file writes its letters
     const struct scheme *sch;
     char find[256], repl[256];
     bool f_case, f_word, f_re;
@@ -138,6 +141,8 @@ struct edit {
     } ac;
 };
 
+enum { ENC_UTF8, ENC_MARK, ENC_16LE, ENC_16BE, ENC_1252 };  // in memory all texts are UTF-8
+
 void ed_init(struct edit *e);
 void ed_free(struct edit *e);
 void ed_set(struct edit *e, const char *s, size_t n);  // new contents, forgets the undo history
@@ -145,9 +150,11 @@ char *ed_text(struct edit *e, size_t *n);              // malloc'ed, with the li
 int ed_load(struct edit *e, const char *path);         // 0, or -1 with errno (EILSEQ: not a text file)
 int ed_save(struct edit *e, const char *path);
 bool ed_dirty(const struct edit *e);
-void ed_insert(struct edit *e, const char *s, int n);  // at all cursors, replaces the selections
-char *ed_sel(struct edit *e);                          // selected text or NULL
-void ed_goto(struct edit *e, int line, int col);       // from 0
+const char *ed_enc(const struct edit *e);                        // "UTF-8"
+void ed_enc_menu(struct ui *u, struct edit *e, const char *id);  // opened with menu_open(u, id)
+void ed_insert(struct edit *e, const char *s, int n);            // at all cursors, replaces the selections
+char *ed_sel(struct edit *e);                                    // selected text or NULL
+void ed_goto(struct edit *e, int line, int col);                 // from 0
 void ed_undo(struct edit *e, bool redo);
 void ed_diag(struct edit *e, int line, bool warn, const char *msg);  // marks a line; line -1 removes all marks
 int ed_find(struct edit *e, int dir, bool from_start);  // selects the next match; returns the number of matches
@@ -179,3 +186,11 @@ void ed_do(struct ui *u, struct edit *e, int what);
 // draws the text and handles mouse and keys; true when it was changed. To give it the keys: u->focus = ptr_id(u, e)
 bool ed_view(struct ui *u, struct rect r, struct edit *e);
 color hk_color(const struct scheme *s, int kind);
+
+// one thing that a file defines, for the outline and the path above the text
+struct sym {
+    int l, end, ind, depth;
+    char kind;  // f function, c class or type, m module or section, h heading, k key or rule, t note marked TODO
+    char name[104];
+};
+int code_outline(struct edit *e, struct sym *o, int max);  // returns how many

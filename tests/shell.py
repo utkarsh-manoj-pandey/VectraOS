@@ -9,7 +9,9 @@ import concurrent.futures as cf, os, re, subprocess, sys, tempfile, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 args = [a for a in sys.argv[1:] if not a.startswith("-")]
-VSH = os.path.abspath(args[0]) if args else str(ROOT / "build/host/vsh")
+VSH = (
+    os.path.abspath(args[0]) if args else str(ROOT / "build/user/vsh")
+)  # the one that is shipped; it runs on Linux as well
 CASES = r"""
 echo hello world
 echo "a  b" c   d
@@ -42,6 +44,12 @@ echo "$(printf 'a\nb\n\n\n')" end
 x=$(echo 'a  b'); echo $x; echo "$x"
 echo `echo \`echo inner\`` "`echo \"q\"`"
 x=$(false); echo $?; x=$(exit 3); echo $?; y=1 x=$(exit 4); echo $? $y
+false; r=$?; echo "$r" $?; sh -c "exit 3"; r=$?; echo $r; (exit 4); r=$? q=$?; echo $r $q $?
+f() { return 5; }; f; r=$?; echo $r; false || r=$?; echo $r; r=$(exit 7); q=$?; echo $q; false; x=$(echo $?); echo $x $?
+false; e=; $e; echo $?; false; >f1; echo $?; $(exit 6); echo $?
+false; x=${none:-$?}; echo $x; false; x=$(($?+1)); echo $x; false; r=$? t=$?; echo $r $t; if false; then :; else r=$?; echo $r; fi
+trap 'r=$?; echo bye $r' EXIT; (exit 9); echo $?; exit 8
+set -e; r=0; false || r=$?; echo $r; r=$(false) || r=x$?; echo $r; r=$(exit 3); echo never
 echo $((1+2*3)) $(((1+2)*3)) $((10/3)) $((10%3)) $((-7/2)) $((1<<4)) $((255>>2)) $((5&3)) $((5|3)) $((5^3)) $((~5)) $((!5)) $((!0))
 echo $((1<2)) $((2<=2)) $((3>4)) $((3>=4)) $((1==1)) $((1!=1)) $((1&&0)) $((1||0)) $((1?2:3)) $((0?2:3)) $((2**10))
 x=5; echo $((x+1)) $(($x+1)) $((x+=3)) $x $((x++)) $x $((++x)) $x $((x--)) $((--x)) $((x=9)) $x

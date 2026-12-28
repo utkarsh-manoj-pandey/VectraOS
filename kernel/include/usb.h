@@ -52,9 +52,9 @@ struct usb_func {
 struct usb_hc;
 
 struct usb_hc_ops {
-    int (*attach)(struct usb_dev *d);     // assigns an address
-    void (*detach)(struct usb_dev *d);    // fails every outstanding transfer and frees the controller's state
-    int (*configure)(struct usb_dev *d);  // makes the active endpoints match d->ep[], updates hub information
+    int (*attach)(struct usb_dev *d, bool named);  // assigns an address, or leaves the device at address 0
+    void (*detach)(struct usb_dev *d);             // fails every outstanding transfer and frees the controller's state
+    int (*configure)(struct usb_dev *d);           // makes the active endpoints match d->ep[], updates hub information
     int (*ep0_size)(struct usb_dev *d, int size);
     int (*submit)(struct urb *u);
     int (*reset_ep)(struct usb_dev *d, int ep, bool toggle);  // cancels what is queued; toggle: restart at DATA0
@@ -97,7 +97,9 @@ struct usb_dev {
 extern struct list usb_devs;
 void usb_hc_register(struct usb_hc *hc);
 void usb_kick(void);
-struct usb_dev *usb_attach(struct usb_hc *hc, struct usb_dev *parent, int port, int speed);
+// attempt: counts from 0, they differ in the order of things. reset(arg) resets the port the device is connected to.
+struct usb_dev *usb_attach(struct usb_hc *hc, struct usb_dev *parent, int port, int speed, int attempt,
+    bool (*reset)(void *arg, int port), void *arg);
 void usb_detach(struct usb_dev *d);
 // bytes or error; any kernel buffer
 int usb_control(struct usb_dev *d, int type, int req, int val, int idx, void *buf, int len);
@@ -115,8 +117,7 @@ static inline struct usb_ep **usb_epp(struct usb_dev *d, int addr) {
 }
 
 bool hid_probe(struct usb_dev *d, struct usb_if *i);
-bool hid_poll(void);      // recovers from errors; true: call again
-void hid_leds(int mask);  // bit 0 num, 1 caps, 2 scroll
+bool hid_poll(void);  // recovers from errors and sets the lights; true: call again
 bool msc_probe(struct usb_dev *d, struct usb_if *i);
 bool msc_poll(void);  // looks for inserted cards; true: call again later
 bool ecm_probe(struct usb_dev *d, struct usb_if *i);

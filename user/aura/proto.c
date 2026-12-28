@@ -53,14 +53,14 @@ int msg_recv(int s, struct msg *m, int *fd) {
     return 1;
 }
 
-u32 *share_new(size_t n, int *fd) {
+static void *share(size_t n, int *fd, int seals) {
     *fd = memfd_create("aura", MFD_CLOEXEC | MFD_ALLOW_SEALING);
     if (*fd < 0) return NULL;
     if (ftruncate(*fd, n)) {
         close(*fd);
         return NULL;
     }
-    fcntl(*fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL);
+    fcntl(*fd, F_ADD_SEALS, seals | F_SEAL_SHRINK | F_SEAL_SEAL);
     void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, *fd, 0);
     if (p == MAP_FAILED) {
         close(*fd);
@@ -68,3 +68,6 @@ u32 *share_new(size_t n, int *fd) {
     }
     return p;
 }
+
+u32 *share_new(size_t n, int *fd) { return share(n, fd, F_SEAL_GROW); }
+u8 *share_open(size_t n, int *fd) { return share(n, fd, 0); }

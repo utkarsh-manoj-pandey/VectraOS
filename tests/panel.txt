@@ -1,57 +1,154 @@
-launcher | popup: text Search apps, files, settings, or calculate | shows “Search the web for “17””
-launcher | popup: row Files | launch: files; popup closes
-launcher | popup: row Veil | launch: browser; popup closes
-launcher | popup: row Terminal | launch: terminal; popup closes
-launcher | popup: row Forge | launch: editor; popup closes
-launcher | popup: row Writer | launch: writer; popup closes
-launcher | popup: row Settings | launch: settings; popup closes
-launcher | popup: row Veil | launch: browser; popup closes
-launcher | popup: row Writer | launch: writer; popup closes
-launcher | popup: row Sheets | launch: sheets; popup closes
-launcher | popup: row Slides | launch: slides; popup closes
-launcher | popup: row Notes | launch: notes; popup closes
-launcher | popup: row Calendar | launch: calendar; popup closes
-launcher | popup: button D / power| | menu opens
-launcher | popup: button D / gear| | launch: settings; popup closes
-launcher | popup: button D / folder| | launch: files; popup closes
-launcher, search for an app | popup: text calc | shows “Search the web for “17””
-launcher, search for an app | popup: row Calculator / Standard, scientific, programmer, graphs | launch: calculator; popup closes
-launcher, search for an app | popup: row Search the web for “calc” / Veil | launch: browser '?calc'; popup closes
-launcher, search for an app | popup: button D / power| | menu opens
-launcher, search for an app | popup: button D / gear| | launch: settings; popup closes
-launcher, search for an app | popup: button D / folder| | launch: files; popup closes
-launcher, search for a file | popup: text letter | shows “Search the web for “17””
-launcher, search for a file | popup: row Writer / Documents and letters | launch: writer; popup closes
-launcher, search for a file | popup: row letter.txt / /home/Documents/letter.txt | launch: open '/home/Documents/letter.txt'; popup closes
-launcher, search for a file | popup: row Search the web for “letter” / Veil | launch: browser '?letter'; popup closes
-launcher, search for a file | popup: button D / power| | menu opens
-launcher, search for a file | popup: button D / gear| | launch: settings; popup closes
-launcher, search for a file | popup: button D / folder| | launch: files; popup closes
+more widgets | player: widget player | widget_pos=player:862,86 battery:992,182 clips:992,292 speed:992,500 world:674,56
+more widgets | player: button Nothing is playing / play| | launch: music
+more widgets | player: button volume| | sound: 60 1; shows “volume-mute|”; shows “…”; shows “0 0 1”
+more widgets | player: slider 0.6 0 1 | sound: 83 0; sound: 83 0; shows “…”; shows “0.83 0 1”
+more widgets | battery: widget battery | widget_pos=player:952,56 battery:902,212 clips:992,292 speed:992,500 world:674,56
+more widgets | clips: widget clips | widget_pos=player:952,56 battery:992,182 clips:902,322 speed:992,500 world:674,56
+more widgets | clips: row two / two | osd opens
+more widgets | clips: row def greet(name): return f"Hello from {name}" print(greet("Python")) one / def greet(name): return f"Hello from / … | osd opens
+more widgets | clips: row kept since yesterday / kept since yesterday | osd opens
+more widgets | speed: widget speed | widget_pos=player:952,56 battery:992,182 clips:992,292 speed:902,530 world:674,56
+more widgets | world: widget world | widget_pos=player:952,56 battery:992,182 clips:992,292 speed:992,500 world:584,86
 launcher, a sum | popup: text 12*12 | shows “Search the web for “17””
 launcher, a sum | popup: row = 144 / Enter copies the result | osd opens; popup closes
+launcher, a sum | popup: row Ask the assistant: “12*12” / Vectra OS Assistant | launch: assistant '12*12'; popup closes
 launcher, a sum | popup: row Search the web for “12*12” / Veil | launch: browser '?12*12'; popup closes
 launcher, a sum | popup: button D / power| | menu opens
 launcher, a sum | popup: button D / gear| | launch: settings; popup closes
 launcher, a sum | popup: button D / folder| | launch: files; popup closes
+quick settings | popup: button D / power| | menu opens
+quick settings | popup: button D / lock| | greeter opens; popup closes
+quick settings | popup: button D / gear| | launch: settings; popup closes
+quick settings | popup: area Network / Network / 10.0.2.15 | launch: settings network; popup closes
+quick settings | popup: area Do not disturb / Do not disturb / Off | dnd=1
+quick settings | popup: area Night light / Night light / Off | night=1
+quick settings | popup: area Dark mode / Dark mode / On | dark=0; term_theme=Paper
+quick settings | popup: area Screenshot / Screenshot / Print | launch: screenshot; popup closes
+quick settings | popup: area Themes / Themes / Aurora | launch: settings themes; popup closes
+quick settings | popup: button volume| | sound: 60 1; shows “volume-mute|”; shows “0 0 1”
+quick settings | popup: slider 0.6 0 1 | sound: 83 0; sound: 83 0; shows “…”; shows “0.83 0 1”
+quick settings | popup: slider 100 20 100 | bright=43; shows “…”; shows “43 20 100”
+taskbar | panel: area start | popup opens
+taskbar | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
+taskbar | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
+taskbar | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
+taskbar | panel: area clock / … / … | popup opens
+taskbar | panel: area bell | popup opens
+taskbar | panel: area battery / … | popup opens
+taskbar | panel: area quick | popup opens
+taskbar | panel: area sound | popup opens
+taskbar | panel: area clips | popup opens
+taskbar | panel: area files | launch: files
+taskbar | panel: area browser | launch: browser
+taskbar | panel: area terminal | launch: terminal
+taskbar | panel: area editor | launch: editor
+taskbar | panel: area writer | launch: writer
+taskbar | panel: area settings | launch: settings
 launcher, a page of the settings | popup: text firewall | shows “Search the web for “17””
 launcher, a page of the settings | popup: row Security and privacy / Settings | launch: settings security; popup closes
+launcher, a page of the settings | popup: row Ask the assistant: “firewall” / Vectra OS Assistant | launch: assistant 'firewall'; popup closes
 launcher, a page of the settings | popup: row Search the web for “firewall” / Veil | launch: browser '?firewall'; popup closes
 launcher, a page of the settings | popup: button D / power| | menu opens
 launcher, a page of the settings | popup: button D / gear| | launch: settings; popup closes
 launcher, a page of the settings | popup: button D / folder| | launch: files; popup closes
-menu of a widget | menu: item Remove this widget | widgets=62; analog opens; clock closes; menu closes
-menu of a widget | menu: item Widget settings | launch: settings widgets; menu closes
-session | session: button Lock | greeter opens; session closes
-session | session: button Log out | icons closes; clock closes; calendar closes; system closes; panel closes; dock closes; session closes
-session | session: button Restart | reboot; session closes
-session | session: button Power off | poweroff; session closes
+overview | overview: workspace 1 | overview closes; - Documents at 80 268 540 345; - Calculator at 660 238 540 405
+overview | overview: workspace 2 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “0 workspace 1”; shows “1 workspace 2”; shows “Desktop”
+overview | overview: workspace 3 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “0 workspace 1”; shows “1 workspace 3”; shows “Desktop”
+overview | overview: workspace 4 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “0 workspace 1”; shows “1 workspace 4”; shows “Desktop”
+overview | overview: window Documents | overview closes; + calculator “Calculator” workspace 1 at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “Files”
+overview | overview: window Calculator | overview closes; - Documents at 80 268 540 345; - Calculator at 660 238 540 405
+widgets for the day | quote: widget quote | widget_pos=quote:862,86 water:992,202 tasks:992,332 photo:674,56 moon:674,250 passed:674,364
+widgets for the day | water: widget water | widget_pos=quote:952,56 water:902,232 tasks:992,332 photo:674,56 moon:674,250 passed:674,364
+widgets for the day | water: button plus|Glass | launch: wellbeing --drink 250
+widgets for the day | water: button of 2 litres today / plus|Bottle | launch: wellbeing --drink 500
+widgets for the day | tasks: widget tasks | widget_pos=quote:952,56 water:992,202 tasks:902,362 photo:674,56 moon:674,250 passed:674,364
+widgets for the day | tasks: button Today / plus| | launch: wellbeing tasks
+widgets for the day | photo: widget photo | widget_pos=quote:952,56 water:992,202 tasks:992,332 photo:584,86 moon:674,250 passed:674,364
+widgets for the day | photo: area Picture frame / shows what is in Pictures | launch: images
+widgets for the day | moon: widget moon | widget_pos=quote:952,56 water:992,202 tasks:992,332 photo:674,56 moon:584,280 passed:674,364
+widgets for the day | passed: widget passed | widget_pos=quote:952,56 water:992,202 tasks:992,332 photo:674,56 moon:674,250 passed:584,394
+clipboard | popup: button Clipboard / Clear | things move
+clipboard | popup: text Search | shows “Not found”; shows “None of the copied texts has these words.”
+clipboard | popup: row two / two | popup closes; + notepad “• Untitled – Vectra Notepad” workspace 1 focus at 192 61 760 520; - notepad “Untitled – Vectra Notepad” workspace 1 focus at 192 61 760 520
+clipboard | popup: button two / pin| | shows “pinned: two”
+clipboard | popup: button two / trash| | things move
+clipboard | popup: row def greet(name): return f"Hello from {name}" print(greet("Python")) one / def greet(name): return f"Hello from / {name}" print(greet("Python")) one | popup closes; + notepad “• Untitled – Vectra Notepad” workspace 1 focus at 192 61 760 520; - notepad “Untitled – Vectra Notepad” workspace 1 focus at 192 61 760 520
+clipboard | popup: button def greet(name): return f"Hello from / pin| | shows “pinned: def greet(name): return f"Hello from {name}" print(greet("Python")) one”
+clipboard | popup: button def greet(name): return f"Hello from / trash| | things move
+clipboard | popup: row pinned: kept since yesterday / kept since yesterday | popup closes; + notepad “• Untitled – Vectra Notepad” workspace 1 focus at 192 61 760 520; - notepad “Untitled – Vectra Notepad” workspace 1 focus at 192 61 760 520
+clipboard | popup: button kept since yesterday / pin| | things move
+clipboard | popup: button kept since yesterday / trash| | things move
+all parts in the island | panel: area start | popup opens
+all parts in the island | panel: card 0 workspace 2 | + calculator “Calculator” workspace 1 at 280 115 720 540; - calculator “Calculator” workspace 1 focus at 280 115 720 540; shows “0 workspace 1”; shows “1 workspace 2”
+all parts in the island | panel: card 0 workspace 3 | + calculator “Calculator” workspace 1 at 280 115 720 540; - calculator “Calculator” workspace 1 focus at 280 115 720 540; shows “0 workspace 1”; shows “1 workspace 3”
+all parts in the island | panel: card 0 workspace 4 | + calculator “Calculator” workspace 1 at 280 115 720 540; - calculator “Calculator” workspace 1 focus at 280 115 720 540; shows “0 workspace 1”; shows “1 workspace 4”
+all parts in the island | panel: area bell | popup opens
+all parts in the island | panel: area battery / … | popup opens
+all parts in the island | panel: area quick | popup opens
+all parts in the island | panel: area sound | popup opens
+all parts in the island | panel: area clips | popup opens
+all parts in the island | panel: area night | night=1
+all parts in the island | panel: area shot | launch: screenshot
+all parts in the island | panel: area desk | + calculator “Calculator” workspace 1 small at 280 115 720 540; - calculator “Calculator” workspace 1 focus at 280 115 720 540
+all parts in the island | panel: area keys / US | keymap=de; osd opens; shows “DE”
+all parts in the island | panel: area meter | launch: monitor
+all parts in the island | panel: area clock / …   … | popup opens
+sound | panel: area start | shows “Search apps, files, settings, or calculate”; shows “Pinned”; shows “0”
+sound | panel: card 0 workspace 2 | popup closes; + music “tone - Music” workspace 1 at 170 67 940 620; - music “tone - Music” workspace 1 focus at 170 67 940 620; shows “0 workspace 1”; shows “1 workspace 2”; shows “Desktop”
+sound | panel: card 0 workspace 3 | popup closes; + music “tone - Music” workspace 1 at 170 67 940 620; - music “tone - Music” workspace 1 focus at 170 67 940 620; shows “0 workspace 1”; shows “1 workspace 3”; shows “Desktop”
+sound | panel: card 0 workspace 4 | popup closes; + music “tone - Music” workspace 1 at 170 67 940 620; - music “tone - Music” workspace 1 focus at 170 67 940 620; shows “0 workspace 1”; shows “1 workspace 4”; shows “Desktop”
+sound | panel: area appname / Music | menu opens; popup closes
+sound | panel: area clock / …   … | shows “Notifications”; shows “All quiet”; shows “New messages show up here.”
+sound | panel: area bell | shows “Notifications”; shows “All quiet”; shows “New messages show up here.”
+sound | panel: area battery / … | shows “Battery”; shows “About 2 h 14 min left”; shows “Condition”
+sound | panel: area quick | shows “D”; shows “demo”; shows “VectraOS 1.1”
+sound | panel: area sound | popup closes
+sound | panel: area clips | shows “Clipboard”; shows “Search”; shows “pinned: kept since yesterday”
+sound | panel: area player | popup closes
+sound | popup: button Sound / gear| | launch: settings sound; popup closes
+sound | popup: button volume| | sound: 60 1; shows “volume-mute|”
+sound | popup: slider Speakers / 0.6 0 1 | sound: 83 0; sound: 83 0; shows “…”; shows “0.83 0 1”
+sound | popup: slider Microphone / 0 0 1 | sound: 60 0; sound: 60 0; shows “…”; shows “0.83 0 1”
+sound | popup: button Show Music | popup closes
+sound | popup: button tone / pause| | shows “play|”
+sound | popup: slider 0.8 0 1 | shows “0.28 0 1”
 session with unsaved work | session: button Go back | session closes
-session with unsaved work | session: button Go back / Log out anyway | icons closes; clock closes; calendar closes; system closes; panel closes; dock closes; session closes; - editor “• untitled.py — Forge” workspace 1 focus at 110 30 1060 694
-menu of a file | menu: item Open | launch: open '/home/Desktop/plan.txt'; menu closes
-menu of a file | menu: item Move to the trash | launch: files --trash '/home/Desktop/plan.txt'; menu closes
-menu of an open app | menu: item New window | launch: files; menu closes
-menu of an open app | menu: item Remove from the dock | pinned=browser terminal editor writer settings; menu closes
-menu of an open app | menu: item Close | menu closes; - files “Documents” workspace 1 at 170 77 940 600
+session with unsaved work | session: button Go back / Log out anyway | icons closes; clock closes; calendar closes; system closes; panel closes; dock closes; session closes; - editor “• untitled.py — Forge” workspace 1 focus at 50 30 1180 694
+calendar | popup: button Notifications / Clear | shows “All quiet”; shows “New messages show up here.”
+calendar | popup: area Dentist / … | launch: calendar; popup closes
+calendar | popup: button in the old town / chevron-left| | shows “…”
+calendar | popup: button in the old town / chevron-right| | shows “…”
+calendar | popup: button calendar|Open Calendar | launch: calendar; popup closes
+menu of an app in the dock | menu: item Open | launch: files; menu closes
+menu of an app in the dock | menu: item Remove from the dock | pinned=browser terminal editor writer settings; menu closes
+minimal | panel: area start | popup opens
+minimal | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
+minimal | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
+minimal | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
+minimal | panel: area appname / Desktop | menu opens
+minimal | panel: area clock / …   … | popup opens
+minimal | panel: area bell | popup opens
+minimal | panel: area battery / … | popup opens
+minimal | panel: area quick | popup opens
+minimal | panel: area sound | popup opens
+minimal | panel: area clips | popup opens
+taskbar with windows | panel: area start | popup opens
+taskbar with windows | panel: card 0 workspace 2 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “0 workspace 1”; shows “1 workspace 2”
+taskbar with windows | panel: card 0 workspace 3 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “0 workspace 1”; shows “1 workspace 3”
+taskbar with windows | panel: card 0 workspace 4 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “0 workspace 1”; shows “1 workspace 4”
+taskbar with windows | panel: area clock / … / … | popup opens
+taskbar with windows | panel: area bell | popup opens
+taskbar with windows | panel: area battery / … | popup opens
+taskbar with windows | panel: area quick | popup opens
+taskbar with windows | panel: area sound | popup opens
+taskbar with windows | panel: area clips | popup opens
+taskbar with windows | panel: area files | + calculator “Calculator” workspace 1 at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540
+taskbar with windows | panel: area browser | launch: browser
+taskbar with windows | panel: area terminal | launch: terminal
+taskbar with windows | panel: area editor | launch: editor
+taskbar with windows | panel: area writer | launch: writer
+taskbar with windows | panel: area settings | launch: settings
+taskbar with windows | panel: area calculator | + calculator “Calculator” workspace 1 small at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540
 menu of a window | menu: item Minimise | menu closes; + calculator “Calculator” workspace 1 small at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “Files”
 menu of a window | menu: item Maximise | menu closes; + calculator “Calculator” workspace 1 large focus at 0 30 1280 694; - calculator “Calculator” workspace 1 focus at 212 51 720 540
 menu of a window | menu: item Left half | menu closes; + calculator “Calculator” workspace 1 large focus at 8 38 628 678; - calculator “Calculator” workspace 1 focus at 212 51 720 540
@@ -63,9 +160,12 @@ menu of a window | menu: item Close | menu closes; + files “Documents” works
 desktop | icons: icon Home | launch: open '/home'
 desktop | icons: icon Trash | launch: files trash:
 desktop | icons: icon plan.txt | launch: open '/home/Desktop/plan.txt'
-desktop | clock: widget clock | widget_pos=clock:862,86 calendar:992,192 system:992,460
-desktop | calendar: widget calendar | widget_pos=clock:952,56 calendar:902,222 system:992,460
-desktop | system: widget system | widget_pos=clock:952,56 calendar:992,192 system:902,490
+desktop | clock: widget clock | widget_pos=clock:862,86 calendar:992,192 system:992,460 analog:744,56 note:674,264 disk:674,452
+desktop | calendar: widget calendar | widget_pos=clock:952,56 calendar:902,222 system:992,460 analog:744,56 note:674,264 disk:674,452
+desktop | system: widget system | widget_pos=clock:952,56 calendar:992,192 system:902,490 analog:744,56 note:674,264 disk:674,452
+desktop | analog: widget analog | widget_pos=clock:952,56 calendar:992,192 system:992,460 analog:654,86 note:674,264 disk:674,452
+desktop | note: widget note | widget_pos=clock:952,56 calendar:992,192 system:992,460 analog:744,56 note:584,294 disk:674,452
+desktop | disk: widget disk | widget_pos=clock:952,56 calendar:992,192 system:992,460 analog:744,56 note:674,264 disk:584,482
 desktop | panel: area start | popup opens
 desktop | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
 desktop | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
@@ -73,76 +173,25 @@ desktop | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 work
 desktop | panel: area appname / Desktop | menu opens
 desktop | panel: area clock / …   … | popup opens
 desktop | panel: area bell | popup opens
+desktop | panel: area battery / … | popup opens
 desktop | panel: area quick | popup opens
+desktop | panel: area sound | popup opens
+desktop | panel: area clips | popup opens
 desktop | dock: area start | popup opens; shows “Apps”
 desktop | dock: area files | launch: files; shows “Files”
 desktop | dock: area browser | launch: browser; shows “Veil”
 desktop | dock: area terminal | launch: terminal; shows “Terminal”
 desktop | dock: area editor | launch: editor; shows “Forge”
-desktop | dock: area writer | launch: writer; shows “Writer”
+desktop | dock: area writer | launch: writer; shows “Vectra Office Writer”
 desktop | dock: area settings | launch: settings; shows “Settings”
-taskbar | panel: area start | popup opens
-taskbar | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
-taskbar | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
-taskbar | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
-taskbar | panel: area clock / … / … | popup opens
-taskbar | panel: area bell | popup opens
-taskbar | panel: area quick | popup opens
-taskbar | panel: area files | launch: files
-taskbar | panel: area browser | launch: browser
-taskbar | panel: area terminal | launch: terminal
-taskbar | panel: area editor | launch: editor
-taskbar | panel: area writer | launch: writer
-taskbar | panel: area settings | launch: settings
-island | panel: area start | popup opens
-island | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
-island | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
-island | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
-island | panel: area bell | popup opens
-island | panel: area quick | popup opens
-island | panel: area clock / …   … | popup opens
-island | dock: area start | popup opens; shows “Apps”
-island | dock: area files | launch: files; shows “Files”
-island | dock: area browser | launch: browser; shows “Veil”
-island | dock: area terminal | launch: terminal; shows “Terminal”
-island | dock: area editor | launch: editor; shows “Forge”
-island | dock: area writer | launch: writer; shows “Writer”
-island | dock: area settings | launch: settings; shows “Settings”
-side dock | panel: area start | popup opens
-side dock | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
-side dock | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
-side dock | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
-side dock | panel: area clock / … | popup opens
-side dock | panel: area bell | popup opens
-side dock | panel: area quick | popup opens
-side dock | panel: area files | launch: files
-side dock | panel: area browser | launch: browser
-side dock | panel: area terminal | launch: terminal
-side dock | panel: area editor | launch: editor
-side dock | panel: area writer | launch: writer
-side dock | panel: area settings | launch: settings
-minimal | panel: area start | popup opens
-minimal | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
-minimal | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
-minimal | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
-minimal | panel: area appname / Desktop | menu opens
-minimal | panel: area clock / …   … | popup opens
-minimal | panel: area bell | popup opens
-minimal | panel: area quick | popup opens
-taskbar with windows | panel: area start | popup opens
-taskbar with windows | panel: card 0 workspace 2 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “0 workspace 1”; shows “1 workspace 2”
-taskbar with windows | panel: card 0 workspace 3 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “0 workspace 1”; shows “1 workspace 3”
-taskbar with windows | panel: card 0 workspace 4 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; shows “0 workspace 1”; shows “1 workspace 4”
-taskbar with windows | panel: area clock / … / … | popup opens
-taskbar with windows | panel: area bell | popup opens
-taskbar with windows | panel: area quick | popup opens
-taskbar with windows | panel: area files | + calculator “Calculator” workspace 1 at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540
-taskbar with windows | panel: area browser | launch: browser
-taskbar with windows | panel: area terminal | launch: terminal
-taskbar with windows | panel: area editor | launch: editor
-taskbar with windows | panel: area writer | launch: writer
-taskbar with windows | panel: area settings | launch: settings
-taskbar with windows | panel: area calculator | + calculator “Calculator” workspace 1 small at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540
+launcher, search for a file | popup: text letter | shows “Search the web for “17””
+launcher, search for a file | popup: row Vectra Office Writer / Documents and letters | launch: writer; popup closes
+launcher, search for a file | popup: row letter.txt / /home/Documents/letter.txt | launch: open '/home/Documents/letter.txt'; popup closes
+launcher, search for a file | popup: row Ask the assistant: “letter” / Vectra OS Assistant | launch: assistant 'letter'; popup closes
+launcher, search for a file | popup: row Search the web for “letter” / Veil | launch: browser '?letter'; popup closes
+launcher, search for a file | popup: button D / power| | menu opens
+launcher, search for a file | popup: button D / gear| | launch: settings; popup closes
+launcher, search for a file | popup: button D / folder| | launch: files; popup closes
 menu of the desktop | menu: item Change wallpaper | launch: settings wallpaper; menu closes
 menu of the desktop | menu: item Themes | launch: settings themes; menu closes
 menu of the desktop | menu: item Widgets | launch: settings widgets; menu closes
@@ -150,29 +199,114 @@ menu of the desktop | menu: item Display settings | launch: settings display; me
 menu of the desktop | menu: item New folder | menu closes; shows “New folder”
 menu of the desktop | menu: item Open terminal | launch: terminal '/home'; menu closes
 menu of the desktop | menu: item Open files | launch: files; menu closes
-menu of an app in the dock | menu: item Open | launch: files; menu closes
-menu of an app in the dock | menu: item Remove from the dock | pinned=browser terminal editor writer settings; menu closes
-quick settings | popup: button D / power| | menu opens
-quick settings | popup: button D / lock| | greeter opens; popup closes
-quick settings | popup: button D / gear| | launch: settings; popup closes
-quick settings | popup: area Network / Network / 10.0.2.15 | launch: settings network; popup closes
-quick settings | popup: area Do not disturb / Do not disturb / Off | dnd=1
-quick settings | popup: area Night light / Night light / Off | night=1
-quick settings | popup: area Dark mode / Dark mode / On | dark=0; term_theme=Paper
-quick settings | popup: area Screenshot / Screenshot / Print | launch: screenshot; popup closes
-quick settings | popup: area Themes / Themes / Aurora | launch: settings themes; popup closes
-quick settings | popup: button volume| | sound: 60 1; shows “volume-mute|”; shows “0 0 1”
-quick settings | popup: slider 0.6 0 1 | sound: 82 0; sound: 82 0; shows “0.82 0 1”
-calendar | popup: button Notifications / Clear | shows “All quiet”; shows “New messages show up here.”
-calendar | popup: area Dentist / … | launch: calendar; popup closes
-calendar | popup: button in the old town / chevron-left| | shows “…”
-calendar | popup: button in the old town / chevron-right| | shows “…”
-calendar | popup: button calendar|Open Calendar | launch: calendar; popup closes
-overview | overview: workspace 1 | overview closes; - Documents at 80 268 540 345; - Calculator at 660 238 540 405
-overview | overview: workspace 2 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “0 workspace 1”; shows “1 workspace 2”; shows “Desktop”
-overview | overview: workspace 3 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “0 workspace 1”; shows “1 workspace 3”; shows “Desktop”
-overview | overview: workspace 4 | + calculator “Calculator” workspace 1 at 212 51 720 540; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “0 workspace 1”; shows “1 workspace 4”; shows “Desktop”
-overview | overview: window Documents | overview closes; + calculator “Calculator” workspace 1 at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Documents at 80 268 540 345; - Calculator at 660 238 540 405; shows “Files”
-overview | overview: window Calculator | overview closes; - Documents at 80 268 540 345; - Calculator at 660 238 540 405
+launcher | popup: text Search apps, files, settings, or calculate | shows “Search the web for “17””
+launcher | popup: row Files | launch: files; popup closes
+launcher | popup: row Veil | launch: browser; popup closes
+launcher | popup: row Terminal | launch: terminal; popup closes
+launcher | popup: row Forge | launch: editor; popup closes
+launcher | popup: row Vectra Office / Writer | launch: writer; popup closes
+launcher | popup: row Settings | launch: settings; popup closes
+launcher | popup: row Veil | launch: browser; popup closes
+launcher | popup: row Vectra Maps | launch: maps; popup closes
+launcher | popup: row Vectra Office | launch: office; popup closes
+launcher | popup: row Vectra Office / Writer | launch: writer; popup closes
+launcher | popup: row Vectra Office / Sheets | launch: sheets; popup closes
+launcher | popup: row Vectra Office / Slides | launch: slides; popup closes
+launcher | popup: row Vectra Documents | launch: viewer; popup closes
+launcher | popup: row Vectra Converter | launch: converter; popup closes
+launcher | popup: button D / power| | menu opens
+launcher | popup: button D / gear| | launch: settings; popup closes
+launcher | popup: button D / folder| | launch: files; popup closes
+battery | popup: button Battery / gear| | launch: settings display; popup closes
+battery | popup: slider Brightness / 100 20 100 | bright=43; shows “…”; shows “43 20 100”
+menu of an open app | menu: item New window | launch: files; menu closes
+menu of an open app | menu: item Remove from the dock | pinned=browser terminal editor writer settings; menu closes
+menu of an open app | menu: item Close | menu closes; - files “Documents” workspace 1 at 170 77 940 600
+menu of a widget | menu: item Remove this widget | widgets=62; clock closes; menu closes
+menu of a widget | menu: item Widget settings | launch: settings widgets; menu closes
+session | session: button Lock | greeter opens; session closes
+session | session: button Log out | icons closes; clock closes; calendar closes; system closes; panel closes; dock closes; session closes
+session | session: button Restart | reboot; session closes
+session | session: button Power off | poweroff; session closes
+launcher, search for an app | popup: text calc | shows “Search the web for “17””
+launcher, search for an app | popup: row Calculator / Standard, scientific, programmer, graphs | launch: calculator; popup closes
+launcher, search for an app | popup: row Ask the assistant: “calc” / Vectra OS Assistant | launch: assistant 'calc'; popup closes
+launcher, search for an app | popup: row Search the web for “calc” / Veil | launch: browser '?calc'; popup closes
+launcher, search for an app | popup: button D / power| | menu opens
+launcher, search for an app | popup: button D / gear| | launch: settings; popup closes
+launcher, search for an app | popup: button D / folder| | launch: files; popup closes
 switcher | switcher: window Calculator | switcher closes; - Calculator at 420 312 220 176; - Documents at 640 312 220 176
 switcher | switcher: window Documents | switcher closes; + calculator “Calculator” workspace 1 at 212 51 720 540; + files “Documents” workspace 1 focus at 170 77 940 600; - files “Documents” workspace 1 at 170 77 940 600; - calculator “Calculator” workspace 1 focus at 212 51 720 540; - Calculator at 420 312 220 176; - Documents at 640 312 220 176; shows “Files”
+all parts at the side | panel: area start | popup opens
+all parts at the side | panel: card 0 workspace 2 | + calculator “Calculator” workspace 1 at 310 130 720 540; - calculator “Calculator” workspace 1 focus at 310 130 720 540; shows “0 workspace 1”; shows “1 workspace 2”
+all parts at the side | panel: card 0 workspace 3 | + calculator “Calculator” workspace 1 at 310 130 720 540; - calculator “Calculator” workspace 1 focus at 310 130 720 540; shows “0 workspace 1”; shows “1 workspace 3”
+all parts at the side | panel: card 0 workspace 4 | + calculator “Calculator” workspace 1 at 310 130 720 540; - calculator “Calculator” workspace 1 focus at 310 130 720 540; shows “0 workspace 1”; shows “1 workspace 4”
+all parts at the side | panel: area clock / … | popup opens
+all parts at the side | panel: area bell | popup opens
+all parts at the side | panel: area battery | popup opens
+all parts at the side | panel: area quick | popup opens
+all parts at the side | panel: area sound | popup opens
+all parts at the side | panel: area clips | popup opens
+all parts at the side | panel: area night | night=1
+all parts at the side | panel: area shot | launch: screenshot
+all parts at the side | panel: area desk | + calculator “Calculator” workspace 1 small at 310 130 720 540; - calculator “Calculator” workspace 1 focus at 310 130 720 540
+all parts at the side | panel: area keys / US | keymap=de; osd opens; shows “DE”
+all parts at the side | panel: area meter | launch: monitor
+all parts at the side | panel: area files | launch: files
+all parts at the side | panel: area browser | launch: browser
+all parts at the side | panel: area terminal | launch: terminal
+all parts at the side | panel: area editor | launch: editor
+all parts at the side | panel: area writer | launch: writer
+all parts at the side | panel: area settings | launch: settings
+all parts at the side | panel: area calculator | + calculator “Calculator” workspace 1 small at 310 130 720 540; - calculator “Calculator” workspace 1 focus at 310 130 720 540
+menu of a file | menu: item Open | launch: open '/home/Desktop/plan.txt'; menu closes
+menu of a file | menu: item Move to the trash | launch: files --trash '/home/Desktop/plan.txt'; menu closes
+all parts of the panel | panel: area start | popup opens
+all parts of the panel | panel: card 0 workspace 2 | + calculator “Calculator” workspace 1 at 280 107 720 540; - calculator “Calculator” workspace 1 focus at 280 107 720 540; shows “0 workspace 1”; shows “1 workspace 2”; shows “Desktop”
+all parts of the panel | panel: card 0 workspace 3 | + calculator “Calculator” workspace 1 at 280 107 720 540; - calculator “Calculator” workspace 1 focus at 280 107 720 540; shows “0 workspace 1”; shows “1 workspace 3”; shows “Desktop”
+all parts of the panel | panel: card 0 workspace 4 | + calculator “Calculator” workspace 1 at 280 107 720 540; - calculator “Calculator” workspace 1 focus at 280 107 720 540; shows “0 workspace 1”; shows “1 workspace 4”; shows “Desktop”
+all parts of the panel | panel: area appname / Calculator | menu opens
+all parts of the panel | panel: area clock / …   … | popup opens
+all parts of the panel | panel: area bell | popup opens
+all parts of the panel | panel: area battery / … | popup opens
+all parts of the panel | panel: area quick | popup opens
+all parts of the panel | panel: area sound | popup opens
+all parts of the panel | panel: area clips | popup opens
+all parts of the panel | panel: area night | night=1
+all parts of the panel | panel: area shot | launch: screenshot
+all parts of the panel | panel: area desk | + calculator “Calculator” workspace 1 small at 280 107 720 540; - calculator “Calculator” workspace 1 focus at 280 107 720 540; shows “Desktop”
+all parts of the panel | panel: area keys / US | keymap=de; osd opens; shows “DE”
+all parts of the panel | panel: area meter | launch: monitor
+island | panel: area start | popup opens
+island | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
+island | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
+island | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
+island | panel: area bell | popup opens
+island | panel: area battery / … | popup opens
+island | panel: area quick | popup opens
+island | panel: area sound | popup opens
+island | panel: area clips | popup opens
+island | panel: area clock / …   … | popup opens
+island | dock: area start | popup opens; shows “Apps”
+island | dock: area files | launch: files; shows “Files”
+island | dock: area browser | launch: browser; shows “Veil”
+island | dock: area terminal | launch: terminal; shows “Terminal”
+island | dock: area editor | launch: editor; shows “Forge”
+island | dock: area writer | launch: writer; shows “Vectra Office Writer”
+island | dock: area settings | launch: settings; shows “Settings”
+side dock | panel: area start | popup opens
+side dock | panel: card 0 workspace 2 | shows “0 workspace 1”; shows “1 workspace 2”
+side dock | panel: card 0 workspace 3 | shows “0 workspace 1”; shows “1 workspace 3”
+side dock | panel: card 0 workspace 4 | shows “0 workspace 1”; shows “1 workspace 4”
+side dock | panel: area clock / … | popup opens
+side dock | panel: area bell | popup opens
+side dock | panel: area battery | popup opens
+side dock | panel: area quick | popup opens
+side dock | panel: area sound | popup opens
+side dock | panel: area clips | popup opens
+side dock | panel: area files | launch: files
+side dock | panel: area browser | launch: browser
+side dock | panel: area terminal | launch: terminal
+side dock | panel: area editor | launch: editor
+side dock | panel: area writer | launch: writer
+side dock | panel: area settings | launch: settings

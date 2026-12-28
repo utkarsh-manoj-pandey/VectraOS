@@ -11,15 +11,15 @@
 | Graphics | Every card shows a picture, in the resolution the firmware chose. The processor does the drawing |
 | Network | Many Intel and Realtek cards for cable, phones through USB |
 | Sound | Most computers (Intel HD Audio), AC'97 |
-| Keyboard, mouse, touchpad | USB and PS/2 |
+| Keyboard, mouse, touchpad | USB, PS/2, and the I²C kind that most laptops since about 2015 use inside (HID over I²C), with gestures |
 | Camera | USB cameras of the usual kind (UVC). The ones inside laptops are mostly of this kind too |
 
 ## What does not work
 
 - **Wi-Fi and Bluetooth.** [This page](internet.md) shows the way with a phone.
-- 3D graphics, and films in modern formats
+- 3D graphics; the processor also unpacks films, so 4K needs a fast one
 - Printing, except into a PDF
-- Sleep, and the level of the battery
-- Fingerprint readers and touch screens
+- Sleep. The battery is shown on most laptops; closing the lid switches the screen off
+- Fingerprint readers
 
 This is an honest list, and it is long because every device needs its own program. If your computer does something strange, [About](run:settings%20about) can copy its details for a report.

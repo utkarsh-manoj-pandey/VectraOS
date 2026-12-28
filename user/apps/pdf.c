@@ -15,11 +15,8 @@ struct pfont {
 };
 
 struct ppic {
-    const struct image *m;
     u64 hash;
-    int w, h, obj;
-    struct str data, mask;
-    bool jpeg;
+    int w, h, obj, turn;
 };
 
 struct pannot {
@@ -44,7 +41,7 @@ struct pshade {
 struct ppage {
     float w, h;
     struct str s;
-    int obj;
+    int obj, body;
 };
 
 struct pdf {
@@ -73,7 +70,12 @@ struct pdf {
     bool intext, inrun;
     int tf;
     float tsize, tbase, tx;
+    // what is finished goes to the file at once, when it is known
     struct str out;
+    size_t gone;  // so much of it
+    int fd;
+    char *tmp;
+    bool failed;
     size_t *off;
     int nobj;
 };
@@ -303,6 +305,7 @@ static void on_glyph(
     d->tx += width_of(font, g) * size / 1000;
 }
 
+// ---- objects of the file ------------------------------------------------------------------------
 static void deflated(struct str *o, const void *p, size_t n) {
     size_t m = 0;
     void *z = tdefl_compress_mem_to_heap(p, n, &m, TDEFL_WRITE_ZLIB_HEADER | 256);
@@ -310,45 +313,238 @@ static void deflated(struct str *o, const void *p, size_t n) {
     mz_free(z);
 }
 
-static void on_picture(struct sink *k, struct canvas *c, const struct image *m, struct rect r, float alpha_) {
-    struct pdf *d = (void *)k;
-    if (!seen(c) || r.w <= 0 || r.h <= 0) return;
-    u64 h = 14695981039346656037ull;
+static void flush(struct pdf *d, bool all) {
+    if (d->fd < 0 || (!all && d->out.n < 128 << 10)) return;
+    for (size_t o = 0; o < d->out.n && !d->failed;) {
+        ssize_t r = write(d->fd, d->out.b + o, d->out.n - o);
+        if (r <= 0 && errno != EINTR) d->failed = true;
+        if (r > 0) o += r;
+    }
+    d->gone += d->out.n, d->out.n = 0;
+    if (d->out.cap > 512 << 10) free(d->out.b), d->out = (struct str){ 0 };
+}
+
+// a number for an object that comes later
+static int obj(struct pdf *d) {
+    d->off = realloc(d->off, (d->nobj + 2) * sizeof(*d->off));
+    d->off[++d->nobj] = 0;
+    return d->nobj;
+}
+
+static void begin(struct pdf *d, int n) {
+    flush(d, false);
+    d->off[n] = d->gone + d->out.n;
+    putf(&d->out, "%d 0 obj\n", n);
+}
+
+static void stream(struct pdf *d, int n, const char *dict, const void *s, size_t len, bool pack) {
+    struct str z = { 0 };
+    if (pack) deflated(&z, len ? s : "", len), s = z.b, len = z.n;
+    begin(d, n);
+    putf(&d->out, "<<%s%s/Length %zu>>stream\n", dict, pack ? "/Filter/FlateDecode" : "", len);
+    if (len) put(&d->out, s, len);
+    put(&d->out, "\nendstream\nendobj\n", -1);
+    free(z.b);
+    flush(d, false);
+}
+
+// ---- pictures -----------------------------------------------------------------------------------
+static mz_bool to_str(const void *b, int n, void *o) { return put(o, b, n), true; }
+static mz_bool to_file(const void *b, int n, void *d) {
+    return put(&((struct pdf *)d)->out, b, n), flush(d, false), true;
+}
+
+// a picture that comes row by row: the opacity into *mask when there is any, or the colours into the file
+static bool rows_out(struct pdf *d, const void *data, size_t n, struct str *mask, bool *clear_) {
+    struct pixin *j = pixin_open(data, n, 1);
+    tdefl_compressor *z = malloc(sizeof(*z));
+    int w = j ? pixin_w(j) : 0, h = j ? pixin_h(j) : 0;
+    u32 *row = malloc((size_t)w * 4 + 16);
+    u8 *b = malloc((size_t)w * 3 + 16);
+    bool ok = j && z && row && b;
+    if (ok) tdefl_init(z, mask ? to_str : to_file, mask ? (void *)mask : d, TDEFL_WRITE_ZLIB_HEADER | 128);
+    for (int y = 0; y < h && ok; y++) {
+        if (!pixin_row(j, row)) memset(row, 0xFF, (size_t)w * 4);
+        for (int x = 0; x < w; x++) {
+            u32 v = row[x], al = v >> 24;
+            if (mask) {
+                b[x] = al;
+                if (al != 255) *clear_ = true;
+            } else
+                for (int k = 0; k < 3; k++)
+                    b[x * 3 + k] = al == 255 ? v >> (16 - k * 8)
+                        : al                 ? MIN(255, (v >> (16 - k * 8) & 255) * 255 / al)
+                                             : 255;
+        }
+        tdefl_compress_buffer(z, b, mask ? w : (size_t)w * 3, TDEFL_NO_FLUSH);
+    }
+    if (ok) tdefl_compress_buffer(z, "", 0, TDEFL_FINISH);
+    free(z), free(row), free(b);
+    pixin_close(j);
+    return ok;
+}
+
+#define PICTURE "/Type/XObject/Subtype/Image/Width %d/Height %d"
+
+static bool jpeg_out(struct pdf *d, struct ppic *p, const u8 *s, size_t n) {  // as it is
+    int comps = 0;
+    bool adobe = false;
+    for (size_t i = 2; n > 4 && s[0] == 0xFF && s[1] == 0xD8 && i + 9 < n && s[i] == 0xFF;) {
+        int t = s[i + 1], l = be16(s + i + 2);
+        if (t == 0xFF) {
+            i++;
+            continue;
+        }
+        if (t == 0xEE && l >= 14 && i + 16 < n && !memcmp(s + i + 4, "Adobe", 5)) adobe = true;
+        if (t == 0xC0 || t == 0xC1 || t == 0xC2) {
+            if (s[i + 4] != 8) return false;
+            comps = s[i + 9], p->h = be16(s + i + 5), p->w = be16(s + i + 7);
+        } else if ((t >= 0xC3 && t <= 0xCF && t != 0xC4 && t != 0xC8 && t != 0xCC) || t == 0xDA || t == 0xD9) break;
+        i += 2 + l;
+    }
+    if ((comps != 1 && comps != 3 && comps != 4) || !p->w || !p->h) return false;
+    char x[300];
+    snprintf(x, sizeof(x), PICTURE "/ColorSpace/Device%s/BitsPerComponent 8/Interpolate true/Filter/DCTDecode%s", p->w,
+        p->h,
+        comps == 1       ? "Gray"
+            : comps == 3 ? "RGB"
+                         : "CMYK",
+        comps == 4 && adobe ? "/Decode[1 0 1 0 1 0 1 0]" : "");
+    stream(d, p->obj, x, s, n, false);
+    struct pixin *j = pixin_open(s, n, 8);
+    p->turn = j ? pixin_turn(j) : 1;
+    pixin_close(j);
+    return true;
+}
+
+static bool png_out(
+    struct pdf *d, struct ppic *p, const u8 *s, size_t n) {  // without opacity: the packed rows as they are
+    if (n < 60 || memcmp(s, "\x89PNG\r\n\x1a\n", 8) || memcmp(s + 12, "IHDR", 4)) return false;
+    p->w = be32(s + 16), p->h = be32(s + 20);
+    int bits = s[24], kind = s[25];
+    if (s[28] || (kind != 0 && kind != 2 && kind != 3) || p->w < 1 || p->h < 1 || p->w > 60000 || p->h > 60000)
+        return false;
+    const u8 *pal = NULL;
+    size_t npal = 0, len = 0;
+    for (size_t i = 8; i + 12 <= n;) {
+        size_t l = be32(s + i);
+        if (l > n - i - 12) return false;
+        if (!memcmp(s + i + 4, "tRNS", 4)) return false;
+        if (!memcmp(s + i + 4, "PLTE", 4)) pal = s + i + 8, npal = MIN(l / 3, 256);
+        if (!memcmp(s + i + 4, "IDAT", 4)) len += l;
+        i += l + 12;
+    }
+    if (!len || (kind == 3 && !npal)) return false;
+    struct str *o = &d->out;
+    begin(d, p->obj);
+    putf(o, "<<" PICTURE "/BitsPerComponent %d/Interpolate true/ColorSpace", p->w, p->h, bits);
+    if (kind == 3) {
+        putf(o, "[/Indexed/DeviceRGB %zu<", npal - 1);
+        for (size_t i = 0; i < npal * 3; i++) putf(o, "%02X", pal[i]);
+        put(o, ">]", 2);
+    } else put(o, kind ? "/DeviceRGB" : "/DeviceGray", -1);
+    putf(o,
+        "/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors %d/BitsPerComponent %d/Columns %d>>/Length %zu>>stream\n",
+        kind == 2 ? 3 : 1, bits, p->w, len);
+    for (size_t i = 8; i + 12 <= n;) {
+        size_t l = be32(s + i);
+        if (!memcmp(s + i + 4, "IDAT", 4)) put(o, (const char *)s + i + 8, l), flush(d, false);
+        i += l + 12;
+    }
+    put(o, "\nendstream\nendobj\n", -1);
+    return true;
+}
+
+static bool file_out(struct pdf *d, struct ppic *p, const u8 *s, size_t n) {  // another PNG picture: in all its pixels
+    struct str mask = { 0 };
+    bool clear_ = false;
+    if (n < 60 || memcmp(s, "\x89PNG", 4) || !image_size(s, n, &p->w, &p->h) || !rows_out(d, s, n, &mask, &clear_))
+        return free(mask.b), false;
+    int m = 0, len = obj(d);
+    if (clear_) {
+        char x[200];
+        m = obj(d);
+        snprintf(x, sizeof(x), PICTURE "/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode", p->w, p->h);
+        stream(d, m, x, mask.b, mask.n, false);
+    }
+    free(mask.b);
+    begin(d, p->obj);
+    putf(&d->out,
+        "<<" PICTURE "/ColorSpace/DeviceRGB/BitsPerComponent 8/Interpolate true/Filter/FlateDecode/Length %d 0 R", p->w,
+        p->h, len);
+    if (m) putf(&d->out, "/SMask %d 0 R", m);
+    put(&d->out, ">>stream\n", -1);
+    size_t from = d->gone + d->out.n;
+    rows_out(d, s, n, NULL, NULL);
+    size_t l = d->gone + d->out.n - from;
+    put(&d->out, "\nendstream\nendobj\n", -1);
+    begin(d, len);
+    putf(&d->out, "%zu\nendobj\n", l);
+    return true;
+}
+
+static void pixels_out(struct pdf *d, struct ppic *p, const struct image *m) {
+    struct image *own = NULL, none = { .w = 1, .h = 1, .px = &(u32){ 0xFFC0C4CC } };
+    if (!m->px) m = (own = image_decode_most(m->src, m->srcn, 6e6f, NULL, NULL)) ? own : &none;
     size_t n = (size_t)m->w * m->h;
-    for (size_t i = 0; i < n; i += 1 + n / 20000) h = (h ^ m->px[i]) * 1099511628211ull;
+    struct str data = { 0 }, mask = { 0 };
+    p->w = m->w, p->h = m->h;
+    u8 *b = malloc(n * 3), *a = malloc(n);
+    bool clear_ = false, jpeg = false;
+    if (!b || !a) abort();
+    for (size_t q = 0; q < n; q++) {
+        u32 v = m->px[q], al = v >> 24;
+        a[q] = al;
+        if (al != 255) clear_ = true;
+        for (int s = 0; s < 3; s++) {
+            u32 x = v >> (16 - s * 8) & 255;
+            b[q * 3 + s] = al ? MIN(255, x * 255 / al) : 255;
+        }
+    }
+    deflated(&data, b, n * 3);
+    if (clear_) deflated(&mask, a, n);
+    free(a), free(b);
+    if (data.n > n && !clear_) {
+        struct str j = { 0 };
+        j.b = image_jpeg(m, 88, &j.n);
+        if (j.n && j.n < data.n) free(data.b), data = j, jpeg = true;
+        else free(j.b);
+    }
+    char x[300], y[32] = "";
+    if (mask.n) {
+        int k = obj(d);
+        snprintf(x, sizeof(x), PICTURE "/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode", p->w, p->h);
+        stream(d, k, x, mask.b, mask.n, false);
+        snprintf(y, sizeof(y), "/SMask %d 0 R", k);
+    }
+    snprintf(x, sizeof(x), PICTURE "/ColorSpace/DeviceRGB/BitsPerComponent 8/Interpolate true/Filter/%s%s", p->w, p->h,
+        jpeg ? "DCTDecode" : "FlateDecode", y);
+    stream(d, p->obj, x, data.b, data.n, false);
+    free(data.b), free(mask.b);
+    image_free(own);
+}
+
+static void on_placed(
+    struct sink *k, struct canvas *c, const struct image *m, const float *at, const float *part, float alpha_) {
+    struct pdf *d = (void *)k;
+    if (!seen(c)) return;
+    u64 h = 14695981039346656037ull;
+    if (m->src)
+        for (size_t i = 0; i < m->srcn; i += 1 + m->srcn / 20000) h = (h ^ m->src[i]) * 1099511628211ull;
+    else {
+        size_t n = (size_t)m->w * m->h;
+        for (size_t i = 0; i < n; i += 1 + n / 20000) h = (h ^ m->px[i]) * 1099511628211ull;
+    }
+    h = (h ^ (m->src ? m->srcn : (u64)m->w << 32 | m->h)) * 1099511628211ull;
     int i = 0;
-    while (i < d->npic && !(d->pic[i].hash == h && d->pic[i].w == m->w && d->pic[i].h == m->h)) i++;
+    while (i < d->npic && d->pic[i].hash != h) i++;
     if (i == d->npic) {
         d->pic = realloc(d->pic, (d->npic + 1) * sizeof(*d->pic));
         struct ppic *p = &d->pic[d->npic++];
-        memset(p, 0, sizeof(*p));
-        p->hash = h;
-        p->w = m->w;
-        p->h = m->h;
-        u8 *b = malloc(n * 3), *a = malloc(n);
-        bool clear_ = false;
-        for (size_t q = 0; q < n; q++) {
-            u32 v = m->px[q], al = v >> 24;
-            a[q] = al;
-            if (al != 255) clear_ = true;
-            for (int s = 0; s < 3; s++) {
-                u32 x = v >> (16 - s * 8) & 255;
-                b[q * 3 + s] = al ? MIN(255, x * 255 / al) : 255;
-            }
-        }
-        deflated(&p->data, b, n * 3);
-        if (clear_) deflated(&p->mask, a, n);
-        if (p->data.n > n && !clear_) {
-            struct str j = { 0 };
-            j.b = image_jpeg(m, 88, &j.n);
-            if (j.n && j.n < p->data.n) {
-                free(p->data.b);
-                p->data = j;
-                p->jpeg = true;
-            } else free(j.b);
-        }
-        free(a);
-        free(b);
+        *p = (struct ppic){ .hash = h, .turn = 1, .obj = obj(d) };
+        if (!m->src ||
+            (!jpeg_out(d, p, m->src, m->srcn) && !png_out(d, p, m->src, m->srcn) && !file_out(d, p, m->src, m->srcn)))
+            pixels_out(d, p, m);
     }
     set_clip(d, c);
     end_text(d);
@@ -359,20 +555,45 @@ static void on_picture(struct sink *k, struct canvas *c, const struct image *m, 
         d->alpha[a] = true;
         d->fa = d->sa = a;
     }
+    float q[3][2];  // where the corners of the unit square go: left below, right below, left above
+    for (int j = 0; j < 3; j++) {
+        float s_ = j == 1, t = j != 2, u = s_, v = t;
+        switch (d->pic[i].turn) {  // as EXIF counts them
+        case 2: u = 1 - s_; break;
+        case 3: u = 1 - s_, v = 1 - t; break;
+        case 4: v = 1 - t; break;
+        case 5: u = t, v = s_; break;
+        case 6: u = 1 - t, v = s_; break;
+        case 7: u = 1 - t, v = 1 - s_; break;
+        case 8: u = t, v = 1 - s_; break;
+        }
+        for (int i = 0; i < 2; i++) q[j][i] = at[i] + u * (at[2 + i] - at[i]) + v * (at[4 + i] - at[i]);
+    }
     put(o, "q ", 2);
-    num(o, r.w);
-    put(o, "0 0 ", 4);
-    num(o, -r.h);
-    num(o, r.x);
-    num(o, r.y + r.h);
+    for (int j = 0; j < 4 && part; j++) num(o, part[j * 2]), num(o, part[j * 2 + 1]), put(o, j ? "l " : "m ", 2);
+    if (part) put(o, "h W n ", -1);
+    for (int j = 1; j < 3; j++) num(o, q[j][0] - q[0][0]), num(o, q[j][1] - q[0][1]);
+    num(o, q[0][0]), num(o, q[0][1]);
     putf(o, "cm /I%d Do Q\n", i);
+}
+
+static void on_picture(struct sink *k, struct canvas *c, const struct image *m, struct rect r, float alpha_) {
+    if (r.w > 0 && r.h > 0) on_placed(k, c, m, (float[]){ r.x, r.y, r.x + r.w, r.y, r.x, r.y + r.h }, NULL, alpha_);
 }
 
 struct pdf *pdf_new(const char *title) {
     struct pdf *d = calloc(1, sizeof(*d));
-    d->sink = (struct sink){ on_path, on_stroke, on_glyph, on_picture };
+    d->sink = (struct sink){ on_path, on_stroke, on_glyph, on_picture, on_placed };
     snprintf(d->title, sizeof(d->title), "%s", title ? title : "");
+    d->fd = -1;
+    put(&d->out, "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n", -1);
     return d;
+}
+
+void pdf_to(struct pdf *d, const char *path) {
+    d->tmp = strdup(sfmt("%s.%d.part", path, getpid()));
+    d->fd = open(d->tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (d->fd < 0) free(d->tmp), d->tmp = NULL;  // pdf_save() will say why
 }
 
 static void page_end(struct pdf *d) {
@@ -380,6 +601,10 @@ static void page_end(struct pdf *d) {
     end_text(d);
     if (d->clipped) put(&page(d)->s, "Q\n", 2);
     d->clipped = false;
+    struct ppage *p = page(d);
+    if (p->body) return;
+    stream(d, p->body = obj(d), "", p->s.b, p->s.n, true);
+    free(p->s.b), p->s = (struct str){ 0 };
 }
 
 struct canvas *pdf_page(struct pdf *d, float w, float h) {
@@ -427,29 +652,6 @@ void pdf_mark(struct pdf *d, int level, const char *title, float y) {
 }
 
 // ---- the file -----------------------------------------------------------------------------------
-// a number for an object that comes later
-static int obj(struct pdf *d) {
-    d->off = realloc(d->off, (d->nobj + 2) * sizeof(*d->off));
-    d->off[++d->nobj] = 0;
-    return d->nobj;
-}
-
-static void begin(struct pdf *d, int n) {
-    d->off[n] = d->out.n;
-    putf(&d->out, "%d 0 obj\n", n);
-}
-
-static void stream(struct pdf *d, int n, const char *dict, const struct str *s, bool pack) {
-    struct str z = { 0 };
-    if (pack) deflated(&z, s->n ? s->b : "", s->n);
-    const struct str *w = pack ? &z : s;
-    begin(d, n);
-    putf(&d->out, "<<%s%s/Length %zu>>stream\n", dict, pack ? "/Filter/FlateDecode" : "", w->n);
-    if (w->n) put(&d->out, w->b, w->n);
-    put(&d->out, "\nendstream\nendobj\n", -1);
-    free(z.b);
-}
-
 static void ptext(struct str *o, const char *s) {  // a text string: UTF-16 with a mark
     put(o, "<FEFF", -1);
     while (*s) {
@@ -476,41 +678,36 @@ static void w32(struct str *o, u32 v) {
 }
 
 // the parts of composite letters
-static void need_glyph(struct pfont *f, const u8 *glyf, const u8 *loca, bool wide, int g, int depth) {
-    if (g < 0 || g >= f->nglyph || depth > 6) return;
-    f->on[g] |= 1;
+static void need_glyph(u8 *on, int nglyph, const u8 *glyf, const u8 *loca, bool wide, int g, int depth) {
+    if (g < 0 || g >= nglyph || depth > 6) return;
+    on[g] |= 1;
     u32 a = wide ? be32(loca + g * 4) : be16(loca + g * 2) * 2u,
         b = wide ? be32(loca + g * 4 + 4) : be16(loca + g * 2 + 2) * 2u;
     if (b < a + 12 || (i16)be16(glyf + a) >= 0) return;
     for (const u8 *p = glyf + a + 10;;) {
         u16 fl = be16(p), k = be16(p + 2);
-        need_glyph(f, glyf, loca, wide, k, depth + 1);
+        need_glyph(on, nglyph, glyf, loca, wide, k, depth + 1);
         p += 4 + (fl & 1 ? 4 : 2) + (fl & 8 ? 2 : fl & 0x40 ? 4 : fl & 0x80 ? 8 : 0);
         if (!(fl & 0x20) || p + 4 > glyf + b) break;
     }
 }
 
-static struct str subset(struct pfont *f, int font) {  // the font file with the outlines of the letters in use only
+char *pdf_subset(const u8 *t, size_t n, u8 *on, int nglyph, const u8 *cmap, size_t ncmap, size_t *len) {
     struct str o = { 0 };
-    size_t n, l, gl, ll;
-    const u8 *t = font_data(font, &n), *head = table(t, n, "head", &l), *glyf = table(t, n, "glyf", &gl),
-             *loca = table(t, n, "loca", &ll);
-    if (!head || !glyf || !loca) {
+    size_t l, gl, ll;
+    const u8 *head = table(t, n, "head", &l), *glyf = table(t, n, "glyf", &gl), *loca = table(t, n, "loca", &ll);
+    bool wide = head && be16(head + 50);
+    if (!head || !glyf || !loca || ll < (size_t)(nglyph + 1) * (wide ? 4 : 2)) {
         put(&o, (const char *)t, n);
-        return o;
+        return *len = o.n, o.b;
     }
-    bool wide = be16(head + 50);
-    if (ll < (size_t)(f->nglyph + 1) * (wide ? 4 : 2)) {
-        put(&o, (const char *)t, n);
-        return o;
-    }
-    f->on[0] = 1;
-    for (int g = 0; g < f->nglyph; g++)
-        if (f->on[g]) need_glyph(f, glyf, loca, wide, g, 0);
+    on[0] = 1;
+    for (int g = 0; g < nglyph; g++)
+        if (on[g]) need_glyph(on, nglyph, glyf, loca, wide, g, 0);
     struct str ng = { 0 }, nl = { 0 };
-    for (int g = 0; g < f->nglyph; g++) {
+    for (int g = 0; g < nglyph; g++) {
         w32(&nl, ng.n);
-        if (!f->on[g]) continue;
+        if (!on[g]) continue;
         u32 a = wide ? be32(loca + g * 4) : be16(loca + g * 2) * 2u,
             b = wide ? be32(loca + g * 4 + 4) : be16(loca + g * 2 + 2) * 2u;
         if (b > a && b <= gl) put(&ng, (const char *)glyf + a, b - a);
@@ -518,10 +715,10 @@ static struct str subset(struct pfont *f, int font) {  // the font file with the
     }
     w32(&nl, ng.n);
     if (!ng.n) put(&ng, "\0\0\0", 4);
-    static const char *const T_[] = { "cvt ", "fpgm", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "prep" };
+    static const char *const T_[] = { "cmap", "cvt ", "fpgm", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "prep" };
     int k = 0;
     for (int i = 0; i < LEN(T_); i++)
-        if (table(t, n, T_[i], &l)) k++;
+        if (i ? table(t, n, T_[i], &l) != NULL : ncmap > 0) k++;
     int sh = 0;
     while (2 << sh <= k) sh++;
     w32(&o, 0x00010000);
@@ -532,8 +729,9 @@ static struct str subset(struct pfont *f, int font) {  // the font file with the
     u32 at = 12 + k * 16;
     struct str body = { 0 };
     for (int i = 0; i < LEN(T_); i++) {
-        const u8 *p = table(t, n, T_[i], &l);
-        if (!p) continue;
+        const u8 *p = i ? table(t, n, T_[i], &l) : cmap;
+        if (!i) l = ncmap;
+        if (!p || !l) continue;
         if (!strcmp(T_[i], "glyf")) {
             p = (void *)ng.b;
             l = ng.n;
@@ -560,16 +758,29 @@ static struct str subset(struct pfont *f, int font) {  // the font file with the
     free(body.b);
     free(ng.b);
     free(nl.b);
+    return *len = o.n, o.b;
+}
+
+static struct str subset(struct pfont *f, int font) {  // the font file with the outlines of the letters in use only
+    struct str o = { 0 };
+    size_t n;
+    const u8 *t = font_data(font, &n);
+    o.b = pdf_subset(t, n, f->on, f->nglyph, NULL, 0, &o.n);
     return o;
 }
 
 static void font_out(struct pdf *d, int i) {
-    static const char *const NAME[NFONTS] = { "Inter-Regular", "Inter-Medium", "Inter-SemiBold", "Inter-Italic",
+    static const char *const NAME[F_ARIAL] = { "Inter-Regular", "Inter-Medium", "Inter-SemiBold", "Inter-Italic",
         "Inter-BoldItalic", "JetBrainsMono-Regular", "JetBrainsMono-Bold", "LiberationSerif", "LiberationSerif-Bold",
-        "LiberationSerif-Italic", "LiberationSerif-BoldItalic" };
+        "LiberationSerif-Italic", "LiberationSerif-BoldItalic", "DejaVuSans" };
+    static const char *const WIDE[] = { "LiberationSans", "LiberationSerif", "LiberationMono", "Carlito", "Caladea",
+        "Gelasio", "ComicNeue", "DejaVuSans" },
+                             *const STYLE[] = { "", "-Bold", "-Italic", "-BoldItalic" };
     struct pfont *f = &d->font[i];
     char name[64];
-    snprintf(name, sizeof(name), "VX%c%c%c%c+%s", 'A' + i, 'B', 'C', 'D', NAME[i]);
+    int wide = i < F_ARIAL ? -1 : (i - F_ARIAL) / 4;
+    snprintf(name, sizeof(name), "VX%c%cCD+%s%s", 'A' + i % 26, 'B' + i / 26, wide < 0 ? NAME[i] : WIDE[wide],
+        wide < 0 ? "" : STYLE[(i - F_ARIAL) & 3]);
     int cid = obj(d), desc = obj(d), file = obj(d), uni = obj(d);
     struct str *o = &d->out;
     size_t n, l;
@@ -578,7 +789,7 @@ static void font_out(struct pdf *d, int i) {
     struct str s = subset(f, i);
     char x[64];
     snprintf(x, sizeof(x), "/Length1 %zu", s.n);
-    stream(d, file, x, &s, true);
+    stream(d, file, x, s.b, s.n, true);
     free(s.b);
     begin(d, f->obj);
     putf(o,
@@ -598,9 +809,12 @@ static void font_out(struct pdf *d, int i) {
     begin(d, desc);
     putf(o,
         "<</Type/FontDescriptor/FontName/%s/Flags %d/FontBBox[%.0f %.0f %.0f %.0f]/ItalicAngle %d/Ascent %.0f/Descent %.0f/CapHeight 700/StemV %d/FontFile2 %d 0 R>>\nendobj\n",
-        name, 4 | (i == F_MONO || i == F_MONOBOLD) | (i >= F_SERIF ? 2 : 0), (i16)be16(head + 36) * k,
-        (i16)be16(head + 38) * k, (i16)be16(head + 40) * k, (i16)be16(head + 42) * k, strstr(name, "Italic") ? -12 : 0,
-        (i16)be16(hhea + 4) * k, (i16)be16(hhea + 6) * k, strstr(name, "Bold") ? 140 : 80, file);
+        name,
+        4 | (i == F_MONO || i == F_MONOBOLD || wide == 2) |
+            ((i >= F_SERIF && i < F_OTHER) || wide == 1 || wide == 4 || wide == 5 ? 2 : 0),
+        (i16)be16(head + 36) * k, (i16)be16(head + 38) * k, (i16)be16(head + 40) * k, (i16)be16(head + 42) * k,
+        strstr(name, "Italic") ? -12 : 0, (i16)be16(hhea + 4) * k, (i16)be16(hhea + 6) * k,
+        strstr(name, "Bold") ? 140 : 80, file);
     struct str u = { 0 };
     put(&u,
         "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n/CIDSystemInfo<</Registry(Adobe)/Ordering(UCS)/Supplement 0>>def\n/CMapName/Adobe-Identity-UCS def /CMapType 2 def\n1 begincodespacerange <0000><FFFF> endcodespacerange\n",
@@ -622,7 +836,7 @@ static void font_out(struct pdf *d, int i) {
             if (!--left) put(&u, "endbfchar\n", -1);
         }
     put(&u, "endcmap CMapName currentdict /CMap defineresource pop end end\n", -1);
-    stream(d, uni, "", &u, true);
+    stream(d, uni, "", u.b, u.n, true);
     free(u.b);
 }
 
@@ -676,12 +890,10 @@ int pdf_save(struct pdf *d, const char *path) {
     if (!d->npg) pdf_page(d, 595, 842);
     page_end(d);
     struct str *o = &d->out;
-    put(o, "%PDF-1.7\n%\xE2\xE3\xCF\xD3\n", -1);
     int cat = obj(d), pages = obj(d), info = obj(d), res = obj(d), marks = 0;
     for (int i = 0; i < d->npg; i++) d->pg[i].obj = obj(d);
     for (int i = 0; i < NFONTS; i++)
         if (d->font[i].used) d->font[i].obj = obj(d);
-    for (int i = 0; i < d->npic; i++) d->pic[i].obj = obj(d);
     if (d->nmk) {
         int lo = d->mk[0].level;
         for (int i = 1; i < d->nmk; i++) lo = MIN(lo, d->mk[i].level);
@@ -692,11 +904,9 @@ int pdf_save(struct pdf *d, const char *path) {
     }
     for (int i = 0; i < d->npg; i++) {
         struct ppage *p = &d->pg[i];
-        int body = obj(d);
-        stream(d, body, "", &p->s, true);
         begin(d, p->obj);
         putf(o, "<</Type/Page/Parent %d 0 R/MediaBox[0 0 %.2f %.2f]/Resources %d 0 R/Contents %d 0 R", pages, p->w,
-            p->h, res, body);
+            p->h, res, p->body);
         bool any = false;
         for (int k = 0; k < d->nan; k++)
             if (d->an[k].page == i) {
@@ -723,24 +933,6 @@ int pdf_save(struct pdf *d, const char *path) {
     }
     for (int i = 0; i < NFONTS; i++)
         if (d->font[i].used) font_out(d, i);
-    for (int i = 0; i < d->npic; i++) {
-        struct ppic *p = &d->pic[i];
-        char x[300];
-        int m = 0;
-        if (p->mask.n) {
-            m = obj(d);
-            snprintf(x, sizeof(x),
-                "/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode",
-                p->w, p->h);
-            stream(d, m, x, &p->mask, false);
-        }
-        char y[32] = "";
-        if (m) snprintf(y, sizeof(y), "/SMask %d 0 R", m);
-        snprintf(x, sizeof(x),
-            "/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8/Interpolate true/Filter/%s%s",
-            p->w, p->h, p->jpeg ? "DCTDecode" : "FlateDecode", y);
-        stream(d, p->obj, x, &p->data, false);
-    }
     begin(d, res);
     put(o, "<</ProcSet[/PDF/Text/ImageC/ImageB]/Font<<", -1);
     for (int i = 0; i < NFONTS; i++)
@@ -776,22 +968,28 @@ int pdf_save(struct pdf *d, const char *path) {
     putf(o, "<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>", pages);
     if (marks) putf(o, "/Outlines %d 0 R/PageMode/UseOutlines", marks);
     put(o, ">>\nendobj\n", -1);
-    size_t xref = o->n;
+    size_t xref = d->gone + o->n;
     putf(o, "xref\n0 %d\n0000000000 65535 f \n", d->nobj + 1);
     for (int i = 1; i <= d->nobj; i++) putf(o, "%010zu 00000 n \n", d->off[i]);
     putf(o, "trailer\n<</Size %d/Root %d 0 R/Info %d 0 R>>\nstartxref\n%zu\n%%%%EOF\n", d->nobj + 1, cat, info, xref);
-    int r = write_file(path, o->b, o->n), e = errno;
-    for (int i = 0; i < d->npg; i++) free(d->pg[i].s.b);
+    int r;
+    if (d->fd >= 0) {
+        flush(d, true);
+        r = d->failed || fsync(d->fd) ? -1 : 0;
+        int e = errno;
+        if (close(d->fd) && !r) r = -1, e = errno;
+        if (!r && rename(d->tmp, path)) r = -1, e = errno;
+        if (r) unlink(d->tmp);
+        errno = e;
+    } else r = write_file(path, o->b, o->n);
+    int e = errno;
     for (int i = 0; i < NFONTS; i++) {
         free(d->font[i].cp);
         free(d->font[i].on);
     }
-    for (int i = 0; i < d->npic; i++) {
-        free(d->pic[i].data.b);
-        free(d->pic[i].mask.b);
-    }
     for (int i = 0; i < d->nan; i++) free(d->an[i].url);
     for (int i = 0; i < d->nmk; i++) free(d->mk[i].title);
+    free(d->tmp);
     free(d->pg);
     free(d->pic);
     free(d->an);

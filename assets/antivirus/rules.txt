@@ -1,0 +1,287 @@
+# What Vectra Antivirus knows about harmful files. A rule begins with @ and has five parts:
+#   name | harm (3 harmful, 2 suspicious, 1 worth knowing) | kinds of files | how many of the lines have to be there | what it is
+# Kinds: any elf pe script php pdf office text. A line that begins with + has to be there in any case. Everything is written in small letters.
+@Test.EICAR|3|any|1|A harmless file that was made to test virus scanners
+x5o!p%@ap[4\pzx54(p^)7cc)7}$eicar
+@Backdoor.Shell.Tcp|3|script text php|1|Opens a command line for somebody on the internet
+bash -i >& /dev/tcp/
+bash -i >&/dev/tcp/
+sh -i >& /dev/tcp/
+sh -i >& /dev/udp/
+0<&196;exec 196<>/dev/tcp/
+/bin/sh -i 2>&1|nc
+/bin/sh -i 2>&1 | nc
+/bin/bash -i 2>&1|nc
+nc -e /bin/sh
+nc -e /bin/bash
+ncat -e /bin/
+@Backdoor.Python|3|script text|1|Opens a command line for somebody on the internet
++import socket
++os.dup2(
++.fileno(),0)
+/bin/sh
+/bin/bash
+pty.spawn(
+@Backdoor.Python|3|script text|1|Opens a command line for somebody on the internet
++import socket
++os.dup2(
++.fileno(), 0)
+/bin/sh
+/bin/bash
+pty.spawn(
+@Backdoor.Perl|3|script text|1|Opens a command line for somebody on the internet
++use socket
++open(stdin,">&
+exec("/bin/sh -i")
+exec{"/bin/sh"}
+/bin/sh -i
+@Backdoor.Ruby|3|script text|1|Opens a command line for somebody on the internet
++tcpsocket
+exec sprintf("/bin/sh -i <&%d
+exec "/bin/sh -i <&3
+@Backdoor.PHP|3|php script text|1|Opens a command line for somebody on the internet
++fsockopen(
++proc_open(
+uname -a; w; id; /bin/sh -i
+/bin/sh -i
+@Webshell.PHP|3|php|1|Lets anybody who knows the address of a web page run commands
+eval($_post[
+eval($_get[
+eval($_request[
+eval(@$_post[
+eval(base64_decode($_post
+eval(base64_decode($_request
+assert($_post[
+assert($_request[
+system($_get[
+system($_post[
+system($_request[
+passthru($_get[
+passthru($_request[
+shell_exec($_get[
+shell_exec($_request[
+eval(gzinflate(base64_decode(
+eval(gzuncompress(base64_decode(
+eval(str_rot13(
+@Webshell.Known|3|php|1|A tool that intruders leave behind on web servers
+b374k
+c99shell
+r57shell
+wso_version
+weevely
+filesman
+@Miner.Program|3|elf pe|2|Uses the computer to make digital coins for somebody else
+xmrig
+stratum+tcp://
+stratum+ssl://
+donate-level
+cryptonight
+supportxmr.com
+moneroocean
+minexmr.com
+nanopool.org
+@Miner.Script|3|script text php|1|Uses the computer to make digital coins for somebody else
+stratum+tcp://
+stratum+ssl://
+coinhive.min.js
+coinhive.anonymous
+crypto-loot.com
+webminepool.com
+@Botnet.Dropper|3|script text|1|Fetches a program that takes over routers and computers
+cd /tmp || cd /var/run || cd /mnt || cd /root || cd /
+cd /tmp || cd /var/run || cd /dev/shm || cd /mnt
+/bin/busybox wget http://
+/bin/busybox tftp -g
+@Botnet.Mirai|3|elf|2|A program that takes part in attacks on others
+/bin/busybox mirai
+/bin/busybox ecchi
+/bin/busybox ihcce
+tsource engine query
+/dev/ftwdt101_watchdog
+listening tun0
+enter the matrix
+@Botnet.Gafgyt|3|elf|2|A program that takes part in attacks on others
+gayfgt
+holdstomp
+udpflood
+killattk
+hackpkg
+lolnogtfo
+botkill
+@Rootkit.Linux|3|elf script|2|Hides programs and files from the owner of the computer
+diamorphine
+azazel
+libprocesshider
+/etc/ld.so.preload
+is_invisible
+hide_proc
+hide_tcp4_port
+vlany
+bdvl
+jynx
+reptile_shell
+@Spy.Meterpreter|3|any|2|Lets an intruder control the computer from afar
+meterpreter
+stdapi_fs_
+stdapi_sys_
+core_channel_open
+metsrv.dll
+mettle
+@Backdoor.CobaltStrike|3|pe elf|2|Lets an intruder control the computer from afar
+beacon.dll
+beacon.x64.dll
+reflectiveloader
+%s as %s\%s: %d
+could not spawn %s
+@Ransom.Program|3|elf pe script|2|Encrypts files and asks for money
+your files have been encrypted
+all your files are encrypted
+files have been encrypted!
+esxcli vm process kill
+vim-cmd vmsvc/snapshot.removeall
+vssadmin delete shadows
+wbadmin delete catalog
+decrypt your files
+.onion
+@Ransom.Note|2|text|3|A letter from somebody who has encrypted files. Look whether yours still open
+files have been encrypted
+files are encrypted
+decrypt your files
+bitcoin
+tor browser
+.onion
+decryption tool
+do not rename
+@Ransom.WannaCry|3|pe|2|Encrypts files on Windows computers and spreads by itself
+wannadecryptor
+tasksche.exe
+wncry
+mssecsvc
+wanacrypt0r
+@Destroyer.Script|3|script text|1|Deletes the files on this computer
+rm -rf --no-preserve-root /
+rm -rf /*
+rm -fr /*
+dd if=/dev/zero of=/dev/sda
+dd if=/dev/zero of=/dev/nvme0n1
+dd if=/dev/random of=/dev/sda
+dd if=/dev/urandom of=/dev/sda
+cat /dev/zero > /dev/sda
+mv / /dev/null
+mv ~ /dev/null
+@Bomb.Fork|3|script text|1|Starts itself so often that the computer stands still
+:(){ :|:& };:
+:(){:|:&};:
+:(){ :|: & };:
+@Stealer.Passwords|3|script pe elf|4|Collects passwords and wallets and sends them away
+login data
+cookies.sqlite
+logins.json
+key4.db
+wallet.dat
+exodus.wallet
+metamask
+/.ssh/id_rsa
+aws/credentials
+discord/webhooks
+api.telegram.org/bot
+leveldb
+@Keylogger.Script|3|script|3|Writes down what is typed and sends it away
+pynput
+on_press
+smtplib
+keylog
+xinput test
+api.telegram.org/bot
+discord/webhooks
+@Dropper.Encoded|3|script text|1|Hides what it does, then runs it
+base64 -d | bash
+base64 -d|bash
+base64 -d | sh
+base64 -d|sh
+base64 --decode | bash
+base64 --decode|bash
+base64 --decode | sh
+| rev | bash
+exec(base64.b64decode(
+exec(__import__('base64').b64decode(
+exec(zlib.decompress(base64
+@Dropper.Cron|3|script text|1|Fetches new commands from the internet again and again
+* * * * * curl
+* * * * * wget
+*/5 * * * * curl
+*/10 * * * * curl
+*/15 * * * * curl
+@Dropper.PowerShell|3|script text pe office|2|Fetches and runs a program on Windows computers
+powershell -nop
+-w hidden
+-windowstyle hidden
+-encodedcommand
+downloadstring(
+downloadfile(
+invoke-expression
+frombase64string(
+-executionpolicy bypass
+invoke-mimikatz
+amsiutils
+@Dropper.JScript|3|script text|3|Fetches and runs a program on Windows computers
+wscript.shell
+activexobject
+msxml2.xmlhttp
+adodb.stream
+savetofile
+%temp%
+responsebody
+@Tool.Mimikatz|3|pe script text|2|Reads the passwords of a Windows computer
+mimikatz
+sekurlsa::
+gentilkiwi
+lsadump::
+@Worm.SSH|3|script elf|4|Spreads to the computers that you log in to
+/.ssh/known_hosts
+/.ssh/id_rsa
+stricthostkeychecking=no
+authorized_keys
+masscan
+pnscan
+zgrab
+crontab -r
+history -c
+@Macro.Office|3|office|3|A document with macros that load or start programs on Windows computers
+autoopen
+auto_open
+document_open
+workbook_open
+wscript.shell
+powershell
+urldownloadtofile
+msxml2.xmlhttp
+adodb.stream
+shellexecute
+@Exploit.PDF|3|pdf|3|A PDF file that tries to run a program
+/openaction
+/launch
+unescape(
+util.printf(
+collab.collectemailinfo
+app.launchurl
+%u9090%u9090
+heapspray
+cmd.exe
+@Tool.Listener|2|script text|1|Waits for a connection that gets a command line
+nc -lvp
+nc -lvnp
+ncat -lvnp
+socat tcp-listen
+@Script.Hidden|2|script|3|A script that covers its traces
+history -c
+unset histfile
+histsize=0
+chattr +i
+/dev/shm/.
+/tmp/.x
+/var/tmp/.
+nohup
+@Joke.Curse|1|script|1|Ends every program that you start
+alias ls='rm
+alias cd='rm

@@ -70,5 +70,6 @@ char *group_name(gid_t g);
 FILE *open_in(const char *name);                                        // "-" is standard input; NULL after a warning
 int each_file(int argc, char **argv, int (*fn)(FILE *, const char *));  // files or standard input
 int run_shell_builtin(int argc, char **argv);
+int page_text(FILE *f, const char *title);          // like less, for text made by a command
 int vercmp(const char *a, const char *b);           // v1.9 < v1.10
 int parse_when(const char *s, struct timespec *t);  // dates as people write them, 0 when understood

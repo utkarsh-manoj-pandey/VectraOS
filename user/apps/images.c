@@ -1188,8 +1188,75 @@ keys:
     say_frame(u);
 }
 
+static int by_path(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+// The next picture for the widget on the desktop, already in its size, as a file of its own.
+static int frame_file(const char *size) {
+    int w = 0, h = 0, n = 0, room = 0;
+    if (sscanf(size, "%dx%d", &w, &h) != 2 || w < 20 || h < 20 || w > 4000 || h > 4000) return 2;
+    char top[PATH_MAX], out[PATH_MAX], **l = NULL, last[PATH_MAX];
+    snprintf(top, sizeof(top), "%s/Pictures", home_dir());
+    snprintf(out, sizeof(out), "%s/.cache/aura", home_dir());
+    mkdirs(out);
+    strncat(out, "/frame.png", sizeof(out) - strlen(out) - 1);
+    char dirs[24][PATH_MAX];
+    int nd = 1;
+    strcpy(dirs[0], top);
+    for (int i = 0; i < nd; i++) {
+        DIR *d = opendir(dirs[i]);
+        struct dirent *e;
+        while (d && (e = readdir(d)) && n < 5000) {
+            char p[PATH_MAX];
+            struct stat s;
+            if (*e->d_name == '.' || snprintf(p, sizeof(p), "%s/%s", dirs[i], e->d_name) >= (int)sizeof(p) ||
+                stat(p, &s))
+                continue;
+            if (S_ISDIR(s.st_mode) && nd < LEN(dirs)) strcpy(dirs[nd++], p);
+            else if (S_ISREG(s.st_mode) && ext_in(p, PIX_EXTS) && s.st_size < 40 << 20) {
+                if (n == room) l = realloc(l, (room = room * 2 + 64) * sizeof(*l));
+                l[n++] = strdup(p);
+            }
+        }
+        if (d) closedir(d);
+    }
+    if (!n) return 1;
+    qsort(l, n, sizeof(*l), by_path);
+    char *b = read_file(sfmt("%s.of", out), NULL);
+    snprintf(last, sizeof(last), "%s", b ? b : "");
+    free(b);
+    int at = 0;
+    while (at < n && strcmp(l[at], last) <= 0) at++;
+    for (int i = 0; i < n; i++, at++) {
+        const char *p = l[at % n];
+        size_t z;
+        const void *d = file_map(p, &z);
+        int iw = 0, ih = 0;
+        struct image *m = NULL, *o = image_new(w, h);
+        float k = 1;
+        if (d && image_size(d, z, &iw, &ih)) {
+            k = MAX((float)w / iw, (float)h / ih);
+            m = image_decode_fit(d, z, MAX(1, (int)(iw * k + 0.5f)), MAX(1, (int)(ih * k + 0.5f)));
+        }
+        file_unmap(d, z);
+        if (m && o) {
+            struct canvas c = image_canvas(o, 1);
+            float f = MAX((float)w / m->w, (float)h / m->h);
+            clear(&c, RGB(0));
+            draw_image(&c, m, R((w - m->w * f) / 2, (h - m->h * f) / 2, m->w * f, m->h * f), 0, 1);
+            write_file(sfmt("%s.of", out), p, strlen(p));
+            char tmp[PATH_MAX];
+            snprintf(tmp, sizeof(tmp), "%s.new", out);
+            return image_save_png(o, tmp) || rename(tmp, out) ? 1 : 0;
+        }
+        image_free(m);
+        image_free(o);
+    }
+    return 1;
+}
+
 int app_images(int argc, char **argv) {
     prefs_load();
+    if (argc > 2 && !strcmp(argv[1], "--frame")) return frame_file(argv[2]);
     char d[PATH_MAX];
     snprintf(d, sizeof(d), "%s/Pictures", home_dir());
     win = win_open("Images", "images", 940, 640, 0, frame, NULL);

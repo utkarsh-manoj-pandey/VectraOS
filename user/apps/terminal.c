@@ -115,6 +115,7 @@ static float fs, cw, ch;
 static struct win *win;
 static char *primary;
 static int menu_at;
+static char *typed;  // --type: waits for the shell, and is not run
 
 static struct cell *row_of(struct term *t, int y) { return t->scr + (size_t)y * t->cols; }
 
@@ -1363,9 +1364,8 @@ static void mouse(struct ui *u, struct rect r, struct term *t, u64 id) {
                 mouse_send(t, 1, x, y, false, u->mods);
                 mouse_send(t, 1, x, y, true, u->mods);
             }
-            if (u->wheel)
-                for (int i = 0; i < (int)ceilf(fabsf(u->wheel)); i++)
-                    mouse_send(t, u->wheel < 0 ? 64 : 65, x, y, false, u->mods);
+            int n = u->wheel ? wheel_steps(u, 1) : 0;
+            for (; n; n += n < 0 ? 1 : -1) mouse_send(t, n < 0 ? 64 : 65, x, y, false, u->mods);
         }
         if (u->released && t->mbtn & 1) {
             if (t->mouse != 9) mouse_send(t, 0, x, y, true, u->mods);
@@ -1420,12 +1420,11 @@ static void mouse(struct ui *u, struct rect r, struct term *t, u64 id) {
     }
     if (h & H_HOVER && u->mpressed && primary) paste(t, primary);
     if (h & H_HOVER && u->wheel) {
-        if (t->alt) {
-            int n = MIN(5, (int)ceilf(fabsf(u->wheel)) * 3);
-            for (int i = 0; i < n; i++)
-                send_(t, u->wheel < 0 ? (t->appcur ? "\033OA" : "\033[A") : (t->appcur ? "\033OB" : "\033[B"), 3);
-        } else t->view = clampf(roundf(t->view - u->wheel * 3), 0, t->nhist);
-        u->wheel = 0;
+        int n = CLAMP(wheel_steps(u, 3), -60, 60);
+        if (!t->alt) t->view = clampf(t->view - n, 0, t->nhist);
+        else
+            for (; n; n += n < 0 ? 1 : -1)
+                send_(t, n < 0 ? (t->appcur ? "\033OA" : "\033[A") : (t->appcur ? "\033OB" : "\033[B"), 3);
     }
     if (h & H_RCLICK) menu_open(u, t->emb ? (void *)t : "ctx");
 }
@@ -1557,6 +1556,13 @@ static void frame(struct ui *u, void *d) {
     (void)d;
     if (!ntabs) return;
     struct term *t = tabs[cur];
+    if (typed) {
+        struct termios m;
+        if (t->fd >= 0 && !tcgetattr(t->fd, &m) && !(m.c_lflag & ICANON)) {  // the shell reads single keys now
+            paste(t, typed);
+            typed = NULL;
+        } else ui_wake(u, 0.05);
+    }
     if (!fs) fs = P.font_size;
     measure(u);
     color dbg = RGB(sch()->bg);
@@ -1662,7 +1668,11 @@ int app_terminal(int c, char **v) {
     char cmd[8192] = "";
     const char *dir = NULL;
     for (int i = 1; i < c; i++)
-        if (!strcmp(v[i], "-e")) {
+        if (!strcmp(v[i], "--type") && i + 1 < c) {
+            typed = v[++i];
+            for (char *p = typed; *p; p++)
+                if ((u8)*p < 32) *p = ' ';  // nothing in it may press Enter
+        } else if (!strcmp(v[i], "-e")) {
             for (i++; i < c; i++) {
                 if (*cmd) strncat(cmd, " ", sizeof(cmd) - strlen(cmd) - 1);
                 strncat(cmd, v[i], sizeof(cmd) - strlen(cmd) - 1);

@@ -483,7 +483,7 @@ static void scan(struct task *t) {
     S_.n = S_.nm = 0;
     S_.changed = false;
     walk(t, root, 0);
-    qsort(S_.s, S_.n, sizeof(*S_.s), path_cmp);
+    if (S_.n) qsort(S_.s, S_.n, sizeof(*S_.s), path_cmp);
     char c[PATH_MAX];
     cache_name(c, sizeof(c));
     char *b = read_file(c, NULL);
@@ -758,7 +758,7 @@ static struct image *cover_of(const char *path) {
                 if (good) snprintf(best, sizeof(best), "%.3000s/%s", d, e->d_name);
             }
         if (q_) closedir(q_);
-        if (*best) m = image_load(best);
+        if (*best) m = image_load_fit(best, 800, 800);
     }
     if (m) {
         int s = MIN(m->w, m->h);
@@ -1368,6 +1368,24 @@ static void now(struct ui *u, struct rect r) {
     }
 }
 
+static void tell_desk(void) {  // for the panel and the media keys
+    pthread_mutex_lock(&E.m);
+    bool on = E.play;
+    pthread_mutex_unlock(&E.m);
+    struct song *k = at >= 0 && at < nq ? q[at] : NULL;
+    media_state(!k ? 0 : on ? 1 : 2, k ? k->title : "", k ? k->artist : "", (int)(volume * 100 + 0.5f), nq > 1);
+}
+
+static void from_desk(int what, int value) {
+    if (what == MEDIA_PLAY) toggle_play();
+    else if (what == MEDIA_NEXT) step(1);
+    else if (what == MEDIA_PREV) step(-1);
+    else if (what == MEDIA_VOLUME) {
+        volume = clampf(value / 100.0f, 0, 1);
+        aout_volume(&out, volume);
+    }
+}
+
 static void frame(struct ui *u, void *data) {
     (void)data;
     cov_tick++;
@@ -1561,13 +1579,9 @@ static void frame(struct ui *u, void *data) {
         if (button(u, cut_right(&f, 90), "Close", B_PRIMARY) || ui_accept(u) || ui_key(u, 0, KEY_ESC)) about = NULL;
         modal_end(u);
     }
-    if (ui_key(u, 0, KEY_PLAY)) toggle_play();
-    if (ui_key(u, 0, KEY_STOP)) {
-        set_play(false);
-        seek(0);
-    }
-    if (ui_key(u, 0, KEY_NEXT) || ui_key(u, M_CTRL, KEY_RIGHT)) step(1);
-    if (ui_key(u, 0, KEY_PREV) || ui_key(u, M_CTRL, KEY_LEFT)) step(-1);
+    if (ui_key(u, M_CTRL, KEY_RIGHT)) step(1);
+    if (ui_key(u, M_CTRL, KEY_LEFT)) step(-1);
+    tell_desk();
     if (ui_key(u, 0, ' ')) {
         if (at < 0 && !nq && nL) play_list(L, nL, sel, false);
         else toggle_play();
@@ -1707,9 +1721,11 @@ int app_music(int argc, char **argv) {
     mkdirs(root);
     if (pipe2(E.ev, O_CLOEXEC | O_NONBLOCK)) return 1;
     app_watch(E.ev[0], events, NULL);
+    media_keys(from_desk);
     silent_dev = !aout_open(&out);
     win = win_open("Music", "music", 940, 620, 0, frame, NULL);
-    if (!headless && vx_pledge("stdio rpath wpath unix audio")) fprintf(stderr, "music: runs without a sandbox\n");
+    if (!headless && vx_pledge("stdio rpath wpath unix audio proc exec"))
+        fprintf(stderr, "music: runs without a sandbox\n");
     recall();
     aout_volume(&out, volume);
     pthread_create(&E.t, NULL, player, NULL);

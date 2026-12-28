@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Files of Sheets: xlsx (both ways), ods (reading), csv and tsv, PDF.
+// Files of Sheets: xlsx (both ways), ods (reading; writing is in odsout.c), csv and tsv, PDF.
+#include "convert.h"
+#include "odf.h"
 #include "pdf.h"
-#include "sheet.h"
 
 #define HEAD       "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 #define NS_MAIN    "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -59,15 +60,25 @@ static const char *const BUILTIN[50] = { [1] = "0",
     [48] = "##0.0E+0",
     [49] = "@" };
 
+const char *fmt_builtin(int i) { return i > 0 && i < LEN(BUILTIN) ? BUILTIN[i] : NULL; }
+
 struct xl {
     struct zipf *z;
     struct book *b;
     char **sst;
     int nsst, *xf, nxf, ndxf;
+    u8 *acr;  // looks that are centred across the empty cells behind them
+    struct {  // names that exist several times, each for one table: they get names of their own
+        int sh;
+        char *was, *now;
+    } *loc;
+    int nloc;
     struct xf *dxf;
     color theme[12];
     bool y1904;
 };
+
+static bool said(const char *v) { return v && (*v == '1' || *v == 't' || !strcmp(v, "on")); }
 
 static color xl_color(const struct xl *x, const struct xn *n) {
     static const u32 I[] = { 0, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0, 0xFFFFFF,
@@ -132,6 +143,7 @@ static void xl_theme(struct xl *x) {
 static void xl_styles(struct xl *x) {
     struct xml *t = zip_xml(x->z, "xl/styles.xml");
     x->xf = calloc(1, sizeof(int));
+    x->acr = calloc(1, 1);
     x->nxf = 1;
     if (!t) return;
     struct book *b = x->b;
@@ -141,6 +153,8 @@ static void xl_styles(struct xl *x) {
     if (n > 65000) n = 65000;
     free(x->xf);
     x->xf = calloc(n + 1, sizeof(int));
+    x->acr = realloc(x->acr, n + 1);
+    memset(x->acr, 0, n + 1);
     x->nxf = MAX(n, 1);
     int i = 0, nf = 0, nl = 0, nb = 0;
     const struct xn **fo, **fi, **bo;
@@ -198,6 +212,7 @@ static void xl_styles(struct xl *x) {
                 : !strncmp(h, "center", 6)                        ? CA_CENTER
                 : !strcmp(h, "right")                             ? CA_RIGHT
                                                                   : CA_AUTO;
+        x->acr[i] = h && !strcmp(h, "centerContinuous");
         if (v) o.valign = !strcmp(v, "top") ? CV_TOP : !strcmp(v, "center") ? CV_MIDDLE : CV_BOTTOM;
         o.wrap = w && (*w == '1' || *w == 't');
         o.indent = CLAMP(xint(a, "indent", 0), 0, 15);
@@ -296,7 +311,7 @@ static char *inner(const char *from, const char *to) {
     return xml_decode(s);
 }
 
-static bool known(const char *src) {
+bool fm_known(const char *src) {
     struct tok t;
     int at = 0;
     for (;;) {
@@ -335,8 +350,44 @@ struct shared {
     char *src;
 };
 
-static void xl_cells(struct xl *x, struct ws *w, const char *p, const char *e) {
+static char *own_names(const struct xl *x, int sh, char *src) {  // the names that mean something else in this table
+    struct str o = { 0 };
+    struct tok t;
+    int at = 0, from = 0;
+    for (int i; (at = fm_tok(src, at, &t)), t.t != TK_END && t.t != TK_BAD;) {
+        if (t.t != TK_NAME) continue;
+        for (i = 0; i < x->nloc; i++)
+            if (x->loc[i].sh == sh && (int)strlen(x->loc[i].was) == t.b - t.a &&
+                !strncasecmp(x->loc[i].was, src + t.a, t.b - t.a))
+                break;
+        if (i == x->nloc) continue;
+        put(&o, src + from, t.a - from);
+        put(&o, x->loc[i].now, -1);
+        from = t.b;
+    }
+    if (!from) return src;
+    put(&o, src + from, -1);
+    free(src);
+    return o.b;
+}
+
+static void xl_local(struct xl *x, struct xn *root) {
+    for (struct xn *k = xk(root, "definedNames/definedName"); k && x->nloc < 5000; k = xnext(k)) {
+        const char *nm = xa(k, "name"), *l = xa(k, "localSheetId"), *o;
+        if (!nm || !l || !strncmp(nm, "_xlnm", 5)) continue;
+        bool same = false;
+        for (struct xn *q = xk(root, "definedNames/definedName"); q && !same; q = xnext(q))
+            same = q != k && (o = xa(q, "name")) && !strcasecmp(o, nm);
+        if (!same) continue;
+        x->loc = realloc(x->loc, (x->nloc + 1) * sizeof(*x->loc));
+        x->loc[x->nloc].sh = whole(l), x->loc[x->nloc].was = strdup(nm);
+        x->loc[x->nloc++].now = strdup(sfmt("%.40s_%d", nm, whole(l) + 1));
+    }
+}
+
+static void xl_cells(struct xl *x, int here, struct ws *w, const char *p, const char *e) {
     struct book *b = x->b;
+    struct across acr = { 0 };
     struct stag t;
     int r = -1, c = -1;
     char v[80];
@@ -370,11 +421,13 @@ static void xl_cells(struct xl *x, struct ws *w, const char *p, const char *e) {
         c = tag_at(&t, "r", v, sizeof(v)) && area_parse(v, &g) && g.r0 == r ? g.c0 : c + 1;
         if (c >= MAXCOL || ++total > 20000000) continue;
         int s = tag_at(&t, "s", v, sizeof(v)) ? whole(v) : 0;
+        bool across = s > 0 && s < x->nxf && x->acr[s];
         s = s > 0 && s < x->nxf ? x->xf[s] : 0;
         char type[12];
         tag_at(&t, "t", type, sizeof(type));
         struct wcell *k;
         if (t.self) {
+            across_in(w, &acr, r, c, across, false);
             if (s || xf_at(w, r, c)) {
                 k = cell_own(w, r, c);
                 k->xf = s;
@@ -467,7 +520,10 @@ static void xl_cells(struct xl *x, struct ws *w, const char *p, const char *e) {
                 if (x->y1904 && fmt_date(b->fmt[b->xf[s].fmt])) o.n += 1462;
             }
         }
-        if (src && known(src)) {
+        if (o.t == V_TEXT && !*o.s) o.t = V_NONE;
+        across_in(w, &acr, r, c, across, src || o.t != V_NONE);
+        if (src && x->nloc) src = own_names(x, here, src);
+        if (src && fm_known(src)) {
             cell_formula(w, r, c, src);
             cell_own(w, r, c)->xf = s;
         } else {
@@ -481,11 +537,12 @@ static void xl_cells(struct xl *x, struct ws *w, const char *p, const char *e) {
         if (!q) break;
         p = q;
     }
+    across_in(w, &acr, -1, 0, false, false);
     for (int i = 0; i < nsh; i++) free(sh[i].src);
     free(sh);
 }
 
-static bool ref_area(struct book *b, const char *f, int *sh, struct area *g) {
+bool ref_area(struct book *b, const char *f, int *sh, struct area *g) {
     struct tok t;
     while (f && (*f == '(' || *f == '=')) f++;
     if (!f) return false;
@@ -506,18 +563,6 @@ static bool ref_area(struct book *b, const char *f, int *sh, struct area *g) {
     return true;
 }
 
-static void grow(struct area *g, struct area h, bool *have) {
-    if (!*have) {
-        *g = h;
-        *have = true;
-        return;
-    }
-    g->r0 = MIN(g->r0, h.r0);
-    g->c0 = MIN(g->c0, h.c0);
-    g->r1 = MAX(g->r1, h.r1);
-    g->c1 = MAX(g->c1, h.c1);
-}
-
 static void rich_line(const struct xn *n, char *o, int size) {
     struct str s = { 0 };
     for (struct xn *p = xk(n, "tx/rich/p"); p; p = xnext(p)) {
@@ -533,9 +578,67 @@ static void rich_line(const struct xn *n, char *o, int size) {
 static const struct {
     const char *n;
     int k;
-} GROUPS[] = { { "barChart", CH_COLUMN }, { "bar3DChart", CH_COLUMN }, { "lineChart", CH_LINE },
-    { "line3DChart", CH_LINE }, { "areaChart", CH_AREA }, { "area3DChart", CH_AREA }, { "pieChart", CH_PIE },
-    { "pie3DChart", CH_PIE }, { "doughnutChart", CH_DONUT }, { "scatterChart", CH_SCATTER } };
+} GROUPS[] = { { "barChart", CH_COLUMN }, { "bar3DChart", CH_COLUMN }, { "areaChart", CH_AREA },
+    { "area3DChart", CH_AREA }, { "lineChart", CH_LINE }, { "line3DChart", CH_LINE }, { "pieChart", CH_PIE },
+    { "pie3DChart", CH_PIE }, { "ofPieChart", CH_PIE }, { "doughnutChart", CH_DONUT }, { "scatterChart", CH_SCATTER } };
+
+struct sers {  // the series of all groups that can be drawn together; lines over columns are `lined`
+    struct xn *g, *s[200];
+    int n, kind;
+    u32 lined;
+    bool left;  // some are missing
+};
+
+static bool series_of(struct xn *pa, struct sers *o) {
+    *o = (struct sers){ 0 };
+    for (int i = 0; i < LEN(GROUPS); i++)
+        for (struct xn *q = xk(pa, GROUPS[i].n); q; q = xnext(q)) {
+            int kd = GROUPS[i].k;
+            if (!o->g) o->g = q, o->kind = kd;
+            if (kd != o->kind && (o->kind >= CH_PIE || kd >= CH_PIE)) {
+                o->left = true;
+                continue;
+            }
+            for (struct xn *s = xk(q, "ser"); s && o->n < LEN(o->s); s = xnext(s)) {
+                if (kd != o->kind && o->n < 32) o->lined |= 1u << o->n;
+                o->s[o->n++] = s;
+            }
+            if (o->kind == CH_PIE || o->kind == CH_DONUT) return true;
+        }
+    return o->n > 0;
+}
+
+static color fill_color(const struct xn *f, const color *theme) {  // a:solidFill; 0: not said
+    const char *v = xa(xk(f, "srgbClr"), "val");
+    if (v) return RGB(strtoul(v, NULL, 16) & 0xFFFFFF);
+    struct xn *s = xk(f, "schemeClr");
+    if (!(v = xa(s, "val")) || !theme || strncmp(v, "accent", 6) || v[6] < '1' || v[6] > '6') return 0;
+    color c = theme[3 + v[6] - '0'];
+    float m = xint(xk(s, "lumMod"), "val", 100000) / 1e5f, a = xint(xk(s, "lumOff"), "val", 0) / 1e5f;
+    if (m < 1 && a <= 0) c = mix(c, RGB(0), 1 - m);
+    if (a > 0) c = mix(c, RGB(0xFFFFFF), MIN(a, 0.9f));
+    return RGB(c & 0xFFFFFF);
+}
+
+static void ser_colours(struct chart *k, const struct sers *q, const color *theme) {
+    color c[8] = { 0 };
+    for (int i = 0; i < MIN(q->n, 8); i++) {
+        const struct xn *s = q->s[i];
+        const char *const W_[] = { "spPr/solidFill", "spPr/ln/solidFill", "marker/spPr/solidFill" };
+        bool line = q->kind == CH_LINE || q->lined >> i & 1;
+        if (q->kind == CH_SCATTER) c[i] = fill_color(xk(s, W_[2]), theme);
+        else if (line) c[i] = fill_color(xk(s, W_[1]), theme);
+        for (int j = 0; j < 3 && !c[i]; j++) c[i] = fill_color(xk(s, W_[j]), theme);
+    }
+    if (q->kind == CH_PIE || q->kind == CH_DONUT) {
+        c[0] = 0;
+        for (struct xn *p = xk(q->s[0], "dPt"); p; p = xnext(p)) {
+            int i = xint(xk(p, "idx"), "val", 9);
+            if (i >= 0 && i < 8) c[i] = fill_color(xk(p, "spPr/solidFill"), theme);
+        }
+    }
+    chart_colours(k, c);
+}
 
 static void chart_opts(struct chart *k, struct xn *c, struct xn *g, struct xn *pa, int kind) {
     const char *bd = xa(xk(g, "barDir"), "val"), *gr = xa(xk(g, "grouping"), "val");
@@ -555,87 +658,71 @@ static void chart_opts(struct chart *k, struct xn *c, struct xn *g, struct xn *p
     struct xn *va = xk(pa, "valAx");
     if (kind == CH_SCATTER && va) va = xnext(va);
     rich_line(xk(va, "title"), k->yt, sizeof(k->yt));
-    const char *fc = xa(xk(g, "ser/spPr/solidFill/srgbClr"), "val");
-    if (!fc) fc = xa(xk(g, "ser/spPr/ln/solidFill/srgbClr"), "val");
-    if (!fc) fc = xa(xk(g, "ser/dPt/spPr/solidFill/srgbClr"), "val");
-    if (fc)
-        for (int i = 0; i < NPALETTE; i++)
-            if ((chart_colors[i][0] & 0xFFFFFF) == strtoul(fc, NULL, 16)) k->palette = i;
+}
+
+static bool auto_title(const struct xn *c, const struct chart *k, int ns) {  // one series and no title: its name
+    const char *off = xa(xk(c, "autoTitleDeleted"), "val");
+    return !*k->title && ns == 1 && (xk(c, "title") || !off || *off == '0' || *off == 'f');
 }
 
 static struct chart *xl_chart(struct xl *x, int sh, const char *part) {
     struct xml *t = zip_xml(x->z, part);
     if (!t) return NULL;
     struct xn *c = xk(t->root, "chartSpace/chart"), *pa = xk(c, "plotArea");
-    struct xn *g = NULL;
-    int kind = 0, groups = 0;
-    for (int i = 0; i < LEN(GROUPS); i++)
-        if (xk(pa, GROUPS[i].n)) {
-            if (!g) {
-                g = xk(pa, GROUPS[i].n);
-                kind = GROUPS[i].k;
-            }
-            groups++;
-        }
+    struct sers q;
     struct chart *k = NULL;
-    if (!g || groups > 1) goto done;
-    struct area all = { 0 }, v0 = { 0 };
-    bool have = false, first = true, names = false, cats = false, ok = true;
-    int at = sh;
-    for (struct xn *s = xk(g, "ser"); s; s = xnext(s)) {
-        struct area a;
-        int q = sh;
-        const char *f;
-        struct str o = { 0 };
-#define REF(path)                      \
-    ({                                 \
-        o.n = 0;                       \
-        if (o.b) *o.b = 0;             \
-        xtext(xk(s, path), &o);        \
-        f = o.n ? o.b : NULL;          \
-        q = sh;                        \
-        f &&ref_area(x->b, f, &q, &a); \
+    struct cset *set = NULL;
+    struct str o = { 0 };
+    int n = 0;
+    if (!series_of(pa, &q)) goto done;
+    bool scat = q.kind == CH_SCATTER;
+    u32 lined = 0;
+    set = cset_new(q.n);
+#define REF(e, path, to)                                 \
+    ({                                                   \
+        o.n = 0;                                         \
+        if (o.b) *o.b = 0;                               \
+        xtext(xk(e, path), &o);                          \
+        int _q = sh;                                     \
+        struct area _a;                                  \
+        bool _ok = o.n && ref_area(x->b, o.b, &_q, &_a); \
+        if (_ok) *(to) = (struct cref){ _q, _a };        \
+        _ok;                                             \
     })
-        const char *vp = kind == CH_SCATTER ? "yVal/numRef/f" : "val/numRef/f";
-        if (!REF(vp)) ok = false;
-        else {
-            if (first) {
-                v0 = a;
-                at = q;
-            } else if (q != at) ok = false;
-            grow(&all, a, &have);
+    for (int i = 0; i < q.n; i++) {
+        struct cser *s = &set->s[n];
+        struct xn *e = q.s[i];
+        if (!REF(e, scat ? "yVal/numRef/f" : "val/numRef/f", &s->at[CR_VAL])) {
+            x->b->lost |= SL_CHARTS;
+            continue;
         }
-        if (REF("tx/strRef/f") && q == at) {
-            grow(&all, a, &have);
-            names = true;
+        if (!REF(e, "tx/strRef/f", &s->at[CR_NAME])) {
+            o.n = 0;
+            xtext(xk(e, "tx/v") ? xk(e, "tx/v") : xk(e, "tx/strRef/strCache/pt/v"), &o);
+            snprintf(s->name, sizeof(s->name), "%s", o.n ? o.b : "");
         }
-        if (REF(kind == CH_SCATTER ? "xVal/numRef/f" : "cat/strRef/f") || (kind != CH_SCATTER && REF("cat/numRef/f")) ||
-            (kind == CH_SCATTER && REF("xVal/strRef/f"))) {
-            if (q == at) {
-                grow(&all, a, &have);
-                cats = true;
-            }
-        }
-        first = false;
-        free(o.b);
+        if (scat) {
+            if (!REF(e, "xVal/numRef/f", &s->at[CR_X])) REF(e, "xVal/strRef/f", &s->at[CR_X]);
+        } else if (set->cat.sh < 0 && !REF(e, "cat/strRef/f", &set->cat) && !REF(e, "cat/numRef/f", &set->cat))
+            REF(e, "cat/multiLvlStrRef/f", &set->cat);
+        if (i < 32 && q.lined >> i & 1) lined |= 1u << n;
+        n++;
     }
-    if (!ok || !have || (all.r1 - all.r0 + 1.0) * (all.c1 - all.c0 + 1) > 400000) goto done;
+    if (!(set->n = n)) goto done;
     k = calloc(1, sizeof(*k));
     k->ref = 1;
-    k->kind = kind;
-    k->sh = at;
-    k->data = all;
-    k->by_row = v0.r0 == v0.r1 && v0.c1 > v0.c0;
-    if (kind == CH_SCATTER) cats = false;
-    k->head_row = k->by_row ? cats : names;
-    k->head_col = k->by_row ? names : cats;
-    chart_opts(k, c, g, pa, kind);
-    if (xk(c, "title") && !*k->title && !k->by_row && k->head_row && all.c1 - all.c0 == k->head_col) {
-        struct val v;
-        cell_text(x->b, at, all.r0, all.c1, k->title, sizeof(k->title), NULL, &v);
-    }
+    k->kind = q.kind;
+    k->lined = lined;
+    k->set = set;
+    set = NULL;
+    chart_opts(k, c, q.g, pa, q.kind);
+    ser_colours(k, &q, x->theme);
+    if (auto_title(c, k, n)) chart_name(x->b, &k->set->s[0], 0, k->title);
+    chart_fit(x->b, k);
 
 done:
+    free(o.b);
+    cset_drop(set);
     xml_free(t);
     if (!k) x->b->lost |= SL_CHARTS;
     return k;
@@ -677,79 +764,60 @@ static int cached(const struct xn *n, char (*o)[60], double *v, int max) {
 struct chart *chart_read(const char *text, size_t n, struct book *b) {
     struct xml *t = xml_parse(text, n);
     if (!t) return NULL;
-    struct xn *c = xk(t->root, "chartSpace/chart"), *pa = xk(c, "plotArea"), *g = NULL;
-    int kind = 0, s = 0, np = 0;
+    struct xn *c = xk(t->root, "chartSpace/chart"), *pa = xk(c, "plotArea");
+    int np = 0;
     enum { MAXP = 2000 };
     char (*cat)[60] = malloc(MAXP * 60);
     double *v = malloc(MAXP * sizeof(double));
     struct ws *w = own_ws(b, 0);
     struct chart *k = NULL;
-    bool names = false, cats = false, scat = false;
-    color own[8] = { 0 };
-    for (int i = 0; i < LEN(GROUPS); i++) {
-        struct xn *q = xk(pa, GROUPS[i].n);
-        if (!q) continue;
-        if (!g) {
-            g = q;
-            kind = GROUPS[i].k;
-            scat = kind == CH_SCATTER;
-        }
-        for (struct xn *e = xk(q, "ser"); e && s < 100; e = xnext(e)) {
-            char nm[1][60] = { "" };
-            if (cached(xk(e, "tx"), nm, NULL, 1) || xk(e, "tx/v")) {
-                if (!*nm[0]) {
-                    struct str o = { 0 };
-                    xtext(xk(e, "tx/v"), &o);
-                    snprintf(nm[0], 60, "%s", o.b ? o.b : "");
-                    free(o.b);
-                }
-                names |= *nm[0] != 0;
-                cell_set(w, 0, s + 1, (struct val){ .t = V_TEXT, .s = nm[0], .n = 0 });
+    struct sers q;
+    bool names = false, cats = false;
+    if (!series_of(pa, &q)) goto done;
+    bool scat = q.kind == CH_SCATTER;
+    for (int s = 0; s < MIN(q.n, 100); s++) {
+        struct xn *e = q.s[s];
+        char nm[1][60] = { "" };
+        if (cached(xk(e, "tx"), nm, NULL, 1) || xk(e, "tx/v")) {
+            if (!*nm[0]) {
+                struct str o = { 0 };
+                xtext(xk(e, "tx/v"), &o);
+                snprintf(nm[0], 60, "%s", o.b ? o.b : "");
+                free(o.b);
             }
-            if (!s) {
-                int m = scat ? cached(xk(e, "xVal"), NULL, v, MAXP) : cached(xk(e, "cat"), cat, NULL, MAXP);
-                for (int j = 0; j < m; j++) {
-                    if (scat) {
-                        if (!isnan(v[j])) cell_set(w, j + 1, 0, (struct val){ .t = V_NUM, .n = v[j] });
-                    } else if (*cat[j]) cell_type(b, 0, j + 1, 0, cat[j]);
-                }
-                cats = m > 0;
-            }
-            int m = cached(xk(e, scat ? "yVal" : "val"), NULL, v, MAXP);
-            np = MAX(np, m);
-            for (int j = 0; j < m; j++)
-                if (!isnan(v[j])) cell_set(w, j + 1, s + 1, (struct val){ .t = V_NUM, .n = v[j] });
-            const char *fc = xa(xk(e, "spPr/solidFill/srgbClr"), "val");
-            if (!fc) fc = xa(xk(e, "spPr/ln/solidFill/srgbClr"), "val");
-            if (s < 8 && fc) own[s] = RGB(strtoul(fc, NULL, 16) & 0xFFFFFF);
-            s++;
+            names |= *nm[0] != 0;
+            cell_set(w, 0, s + 1, (struct val){ .t = V_TEXT, .s = nm[0], .n = 0 });
         }
-        if (scat || kind == CH_PIE || kind == CH_DONUT) break;
+        if (!s) {
+            int m = scat ? cached(xk(e, "xVal"), NULL, v, MAXP) : cached(xk(e, "cat"), cat, NULL, MAXP);
+            for (int j = 0; j < m; j++) {
+                if (scat) {
+                    if (!isnan(v[j])) cell_set(w, j + 1, 0, (struct val){ .t = V_NUM, .n = v[j] });
+                } else if (*cat[j]) cell_type(b, 0, j + 1, 0, sfmt("'%s", cat[j]));
+            }
+            cats = m > 0;
+        }
+        int m = cached(xk(e, scat ? "yVal" : "val"), NULL, v, MAXP);
+        np = MAX(np, m);
+        for (int j = 0; j < m; j++)
+            if (!isnan(v[j])) cell_set(w, j + 1, s + 1, (struct val){ .t = V_NUM, .n = v[j] });
     }
-    if (g && s && np) {
+    if (np) {
         k = calloc(1, sizeof(*k));
         k->ref = 1;
-        k->kind = kind;
+        k->kind = q.kind;
+        k->lined = q.lined;
         k->head_row = names;
-        k->head_col = cats && !scat;
-        k->data = (struct area){ names ? 0 : 1, cats ? 0 : 1, np, s };
-        chart_opts(k, c, g, pa, kind);
-        if (xk(c, "title") && !*k->title && s == 1 && names) {
-            struct val t1;
-            cell_text(b, 0, 0, 1, k->title, sizeof(k->title), NULL, &t1);
-        }
-        if (kind == CH_PIE || kind == CH_DONUT)
-            for (struct xn *p = xk(g, "ser/dPt"); p; p = xnext(p)) {
-                int i = xint(xk(p, "idx"), "val", 9);
-                const char *fc = xa(xk(p, "spPr/solidFill/srgbClr"), "val");
-                if (i >= 0 && i < 8 && fc) own[i] = RGB(strtoul(fc, NULL, 16) & 0xFFFFFF);
-            }
-        if (own[0]) {
-            for (int i = 0; i < 8; i++) k->own[i] = own[i] ? own[i] : chart_colors[0][i];
-        }
+        k->head_col = cats;
+        k->data = (struct area){ names ? 0 : 1, cats ? 0 : 1, np, MIN(q.n, 100) };
+        chart_opts(k, c, q.g, pa, q.kind);
+        ser_colours(k, &q, NULL);
+        if (names && auto_title(c, k, q.n)) cell_text(b, 0, 0, 1, k->title, 60, NULL, NULL);
         const char *tc = xa(xk(t->root, "chartSpace/txPr/p/pPr/defRPr/solidFill/srgbClr"), "val");
         if (tc) k->ink = RGB(strtoul(tc, NULL, 16) & 0xFFFFFF);
     }
+
+done:
     free(cat);
     free(v);
     xml_free(t);
@@ -973,6 +1041,24 @@ static void xl_sheet(struct xl *x, int sh, const char *part) {
     free(rest.b);
     struct xn *r = q ? xk(q->root, "worksheet") : NULL, *k;
     if ((k = xk(r, "sheetPr/tabColor"))) w->tab = xl_color(x, k);
+    if (said(xa(xk(r, "sheetPr/pageSetUpPr"), "fitToPage"))) {
+        const struct xn *q = xk(r, "pageSetup");
+        w->pg.fit = xnum(q, "fitToHeight", 1) < 1 || xnum(q, "fitToHeight", 1) > 1 ? 1 : 2;
+    }
+    if ((k = xk(r, "pageSetup"))) {
+        const char *o = xa(k, "orientation");
+        w->pg.turn = !o ? 0 : !strcmp(o, "landscape") ? 2 : !strcmp(o, "portrait") ? 1 : 0;
+        int no = xnum(k, "paperSize", 0), z = xnum(k, "scale", 0);
+        for (int i = 0; i < LEN(PAPERS); i++)
+            if (PAPERS[i].no == no) w->pg.paper = i;
+        if (!w->pg.fit && z >= 10 && z <= 400 && z != 100) w->pg.zoom = z;
+    }
+    if ((k = xk(r, "pageMargins"))) {
+        w->pg.ml = clampf(xnum(k, "left", .7) * 72, 0, 300), w->pg.mr = clampf(xnum(k, "right", .7) * 72, 0, 300);
+        w->pg.mt = clampf(xnum(k, "top", .75) * 72, 0, 300), w->pg.mb = clampf(xnum(k, "bottom", .75) * 72, 0, 300);
+    }
+    if ((k = xk(r, "printOptions")))
+        w->pg.lines = said(xa(k, "gridLines")), w->pg.mid = said(xa(k, "horizontalCentered"));
     if ((k = xk(r, "sheetFormatPr"))) {
         w->dh = clampf(xnum(k, "defaultRowHeight", 15), 6, 200);
         double cw = xnum(k, "defaultColWidth", 0);
@@ -1019,7 +1105,7 @@ static void xl_sheet(struct xl *x, int sh, const char *part) {
         }
         for (int c = c0; c <= c1; c++) w->col[c] = o;
     }
-    if (a) xl_cells(x, w, a, z);
+    if (a) xl_cells(x, sh, w, a, z);
     free(s);
     for (k = xk(r, "mergeCells/mergeCell"); k; k = xnext(k)) {
         struct area g;
@@ -1067,6 +1153,7 @@ static int xlsx_load(struct book *b, struct zipf *z, char *err, int en) {
     }
     xl_theme(&x);
     xl_styles(&x);
+    xl_local(&x, root);
     const char *d4 = xa(xk(root, "workbookPr"), "date1904");
     x.y1904 = d4 && (*d4 == '1' || *d4 == 't');
     struct xml *ss = zip_xml(z, "xl/sharedStrings.xml");
@@ -1103,11 +1190,15 @@ static int xlsx_load(struct book *b, struct zipf *z, char *err, int en) {
     for (struct xn *k = xk(root, "definedNames/definedName"); k; k = xnext(k)) {
         const char *nm = xa(k, "name");
         if (!nm || !strncmp(nm, "_xlnm", 5) || b->nnm > 2000) continue;
+        int l = xint(k, "localSheetId", -1);
+        for (int q = 0; q < x.nloc; q++)
+            if (x.loc[q].sh == l && !strcasecmp(x.loc[q].was, nm)) nm = x.loc[q].now;
         struct str o = { 0 };
         xtext(k, &o);
         if (o.n) {
             char *p = plain_src(o.b);
-            if (known(p)) bk_name(b, nm, p);
+            if (x.nloc) p = own_names(&x, l, p);
+            if (fm_known(p)) bk_name(b, nm, p);
             free(p);
         }
         free(o.b);
@@ -1144,6 +1235,9 @@ static int xlsx_load(struct book *b, struct zipf *z, char *err, int en) {
     const char *name;
     for (i = 0; (name = zip_name(z, i)); i++)
         if (strstr(name, "vbaProject")) b->lost |= SL_MACROS;
+    for (i = 0; i < x.nloc; i++) free(x.loc[i].was), free(x.loc[i].now);
+    free(x.loc);
+    free(x.acr);
     for (i = 0; i < x.nsst; i++) free(x.sst[i]);
     free(x.sst);
     free(x.xf);
@@ -1343,9 +1437,66 @@ static void w_cache(struct str *o, struct book *b, int sh, struct area g, bool n
     put(o, num ? "</c:numCache>" : "</c:strCache>", -1);
 }
 
+static void w_place(struct str *o, struct book *b, const struct cref *q, bool num) {
+    putf(o, "<c:%s><c:f>", num ? "numRef" : "strRef");
+    w_ref(o, b, q->sh, q->g);
+    put(o, "</c:f>", -1);
+    w_cache(o, b, q->sh, q->g, num);
+    putf(o, "</c:%s>", num ? "numRef" : "strRef");
+}
+
+static void w_series(
+    struct str *o, struct book *b, const struct chart *k, const struct cser *s, int i, int kd, const struct cref *cat) {
+    const color *pal = k->own[0] ? k->own : chart_colors[k->palette];
+    bool rounds = kd == CH_PIE || kd == CH_DONUT, scat = kd == CH_SCATTER, bars = kd <= CH_BAR;
+    u32 q = pal[i % 8] & 0xFFFFFF;
+    putf(o, "<c:ser><c:idx val=\"%d\"/><c:order val=\"%d\"/>", i, i);
+    if (s->at[CR_NAME].sh >= 0) {
+        put(o, "<c:tx>", -1);
+        w_place(o, b, &s->at[CR_NAME], false);
+        put(o, "</c:tx>", -1);
+    } else if (*s->name) {
+        put(o, "<c:tx><c:v>", -1);
+        safe(o, s->name);
+        put(o, "</c:v></c:tx>", -1);
+    }
+    if (scat) put(o, "<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr>", -1);
+    else if (kd == CH_LINE)
+        putf(o,
+            "<c:spPr><a:ln w=\"25400\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:round/></a:ln></c:spPr>",
+            q);
+    else if (!rounds) putf(o, "<c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></c:spPr>", q);
+    if (bars) put(o, "<c:invertIfNegative val=\"0\"/>", -1);
+    if (kd == CH_LINE || scat)
+        putf(o,
+            "<c:marker><c:symbol val=\"circle\"/><c:size val=\"6\"/><c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>",
+            q);
+    struct area v = s->at[CR_VAL].g;
+    int np = MIN((long)(v.r1 - v.r0 + 1) * (v.c1 - v.c0 + 1), 60);
+    if (rounds)
+        for (int p = 0; p < np; p++)
+            putf(o,
+                "<c:dPt><c:idx val=\"%d\"/><c:bubble3D val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr></c:dPt>",
+                p, pal[p % 8] & 0xFFFFFF);
+    if (k->labels)
+        putf(o,
+            "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"%d\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/><c:showPercent val=\"%d\"/><c:showBubbleSize val=\"0\"/></c:dLbls>",
+            !rounds, rounds);
+    const struct cref *x = scat ? &s->at[CR_X] : cat;
+    if (x->sh >= 0) {
+        put(o, scat ? "<c:xVal>" : "<c:cat>", -1);
+        w_place(o, b, x, scat);
+        put(o, scat ? "</c:xVal>" : "</c:cat>", -1);
+    }
+    put(o, scat ? "<c:yVal>" : "<c:val>", -1);
+    w_place(o, b, &s->at[CR_VAL], true);
+    put(o, scat ? "</c:yVal>" : "</c:val>", -1);
+    if (kd == CH_LINE || scat) putf(o, "<c:smooth val=\"%d\"/>", k->smooth);
+    put(o, "</c:ser>", -1);
+}
+
 void chart_xml(struct str *out, struct book *b, const struct chart *k, color ink, const char *tail) {
     struct str c = { 0 };
-    const color *pal = k->own[0] ? k->own : chart_colors[k->palette];
     put(&c,
         HEAD
         "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"" NS_REL
@@ -1358,82 +1509,32 @@ void chart_xml(struct str *out, struct book *b, const struct chart *k, color ink
     int kd = k->kind;
     const char *tag = TAG[kd];
     bool rounds = kd == CH_PIE || kd == CH_DONUT, scat = kd == CH_SCATTER, bars = kd <= CH_BAR;
+    struct cser *sr;
+    struct cref cat;
+    int ns = chart_parts(b, k, &sr, &cat);
+    u32 lined = kd == CH_COLUMN || kd == CH_AREA ? k->lined : 0;
     putf(&c, "<c:%s>", tag);
     if (bars) putf(&c, "<c:barDir val=\"%s\"/>", kd == CH_BAR ? "bar" : "col");
     if (scat) put(&c, "<c:scatterStyle val=\"lineMarker\"/>", -1);
     else if (!rounds)
         putf(&c, "<c:grouping val=\"%s\"/>", k->stacked && kd != CH_LINE ? "stacked" : bars ? "clustered" : "standard");
     putf(&c, "<c:varyColors val=\"%d\"/>", rounds);
-    struct area g = area_clip(b->s[k->sh], k->data);
-    int r0 = g.r0 + k->head_row, c0 = g.c0 + k->head_col;
-    bool turn = k->by_row;
-    int ns = turn ? g.r1 - r0 + 1 : g.c1 - c0 + 1, np = turn ? g.c1 - c0 + 1 : g.r1 - r0 + 1;
-    bool xcol = scat && !(turn ? k->head_row : k->head_col) && ns > 1;
-    ns = MIN(ns, 200);
     if (rounds) ns = MIN(ns, 1);
-    for (int s = xcol; s < ns; s++) {
-        color q = pal[(s - xcol) % 8];
-        struct area v = turn ? (struct area){ r0 + s, c0, r0 + s, g.c1 } : (struct area){ r0, c0 + s, g.r1, c0 + s },
-                    nm = turn ? (struct area){ r0 + s, g.c0, r0 + s, g.c0 }
-                              : (struct area){ g.r0, c0 + s, g.r0, c0 + s },
-                    cat = turn ? (struct area){ g.r0, c0, g.r0, g.c1 } : (struct area){ r0, g.c0, g.r1, g.c0 };
-        bool names = turn ? k->head_col : k->head_row, cats = turn ? k->head_row : k->head_col;
-        if (xcol) {
-            cats = true;
-            cat = turn ? (struct area){ r0, c0, r0, g.c1 } : (struct area){ r0, c0, g.r1, c0 };
-        }
-        putf(&c, "<c:ser><c:idx val=\"%d\"/><c:order val=\"%d\"/>", s - xcol, s - xcol);
-        if (names) {
-            put(&c, "<c:tx><c:strRef><c:f>", -1);
-            w_ref(&c, b, k->sh, nm);
-            put(&c, "</c:f>", -1);
-            w_cache(&c, b, k->sh, nm, false);
-            put(&c, "</c:strRef></c:tx>", -1);
-        }
-        if (scat) put(&c, "<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr>", -1);
-        else if (kd == CH_LINE)
-            putf(&c,
-                "<c:spPr><a:ln w=\"25400\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:round/></a:ln></c:spPr>",
-                q & 0xFFFFFF);
-        else if (!rounds)
-            putf(&c, "<c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></c:spPr>", q & 0xFFFFFF);
-        if (bars) put(&c, "<c:invertIfNegative val=\"0\"/>", -1);
-        if (kd == CH_LINE || scat)
-            putf(&c,
-                "<c:marker><c:symbol val=\"circle\"/><c:size val=\"6\"/><c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>",
-                q & 0xFFFFFF);
-        if (rounds)
-            for (int p = 0; p < MIN(np, 60); p++)
-                putf(&c,
-                    "<c:dPt><c:idx val=\"%d\"/><c:bubble3D val=\"0\"/><c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill><a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"FFFFFF\"/></a:solidFill></a:ln></c:spPr></c:dPt>",
-                    p, pal[p % 8] & 0xFFFFFF);
-        if (k->labels)
-            putf(&c,
-                "<c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"%d\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/><c:showPercent val=\"%d\"/><c:showBubbleSize val=\"0\"/></c:dLbls>",
-                !rounds, rounds);
-        const char *cn = scat ? "xVal" : "cat", *vn = scat ? "yVal" : "val";
-        if (cats) {
-            bool num = scat;
-            putf(&c, "<c:%s><c:%s><c:f>", cn, num ? "numRef" : "strRef");
-            w_ref(&c, b, k->sh, cat);
-            put(&c, "</c:f>", -1);
-            w_cache(&c, b, k->sh, cat, num);
-            putf(&c, "</c:%s></c:%s>", num ? "numRef" : "strRef", cn);
-        }
-        putf(&c, "<c:%s><c:numRef><c:f>", vn);
-        w_ref(&c, b, k->sh, v);
-        put(&c, "</c:f>", -1);
-        w_cache(&c, b, k->sh, v, true);
-        putf(&c, "</c:numRef></c:%s>", vn);
-        if (kd == CH_LINE || scat) putf(&c, "<c:smooth val=\"%d\"/>", k->smooth);
-        put(&c, "</c:ser>", -1);
-    }
+    for (int s = 0; s < ns; s++)
+        if (s >= 32 || !(lined >> s & 1)) w_series(&c, b, k, &sr[s], s, kd, &cat);
     if (bars) putf(&c, "<c:gapWidth val=\"80\"/>%s", k->stacked ? "<c:overlap val=\"100\"/>" : "");
     if (kd == CH_LINE) put(&c, "<c:marker val=\"1\"/>", -1);
     if (rounds) put(&c, "<c:firstSliceAng val=\"0\"/>", -1);
     if (kd == CH_DONUT) put(&c, "<c:holeSize val=\"60\"/>", -1);
     if (!rounds) put(&c, "<c:axId val=\"111\"/><c:axId val=\"222\"/>", -1);
     putf(&c, "</c:%s>", tag);
+    if (lined & (ns < 32 ? (1u << ns) - 1 : ~0u)) {
+        put(&c, "<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>", -1);
+        for (int s = 0; s < MIN(ns, 32); s++)
+            if (lined >> s & 1) w_series(&c, b, k, &sr[s], s, CH_LINE, &cat);
+        put(&c, "<c:marker val=\"1\"/><c:axId val=\"111\"/><c:axId val=\"222\"/></c:lineChart>", -1);
+    }
+    free(sr);
 #define LINES \
     "<c:majorGridlines><c:spPr><a:ln w=\"6350\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>"
 #define AXLN "<c:spPr><a:ln w=\"6350\"><a:solidFill><a:srgbClr val=\"C8C8C8\"/></a:solidFill></a:ln></c:spPr>"
@@ -1498,11 +1599,12 @@ static void w_sheet(
     struct str c = { 0 };
     char t[1024];
     put(&c, HEAD "<worksheet xmlns=\"" NS_MAIN "\" xmlns:r=\"" NS_REL "\">", -1);
-    if (w->tab || w->nflt) {
+    if (w->tab || w->nflt || w->pg.fit) {
         put(&c, "<sheetPr", -1);
         if (w->nflt) put(&c, " filterMode=\"1\"", -1);
         put(&c, ">", 1);
         if (w->tab) putf(&c, "<tabColor rgb=\"%s\"/>", hex(w->tab));
+        if (w->pg.fit) put(&c, "<pageSetUpPr fitToPage=\"1\"/>", -1);
         put(&c, "</sheetPr>", -1);
     }
     struct area u = area_used(w);
@@ -1671,7 +1773,23 @@ static void w_sheet(
         }
         put(&c, "</cfRule></conditionalFormatting>", -1);
     }
-    put(&c, "<pageMargins left=\"0.5\" right=\"0.5\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\"/>", -1);
+    if (w->pg.lines || w->pg.mid)
+        putf(&c, "<printOptions%s%s/>", w->pg.mid ? " horizontalCentered=\"1\"" : "",
+            w->pg.lines ? " gridLines=\"1\"" : "");
+    if (w->pg.ml + w->pg.mr + w->pg.mt + w->pg.mb > 0)
+        putf(&c,
+            "<pageMargins left=\"%.4g\" right=\"%.4g\" top=\"%.4g\" bottom=\"%.4g\" header=\"0.3\" footer=\"0.3\"/>",
+            w->pg.ml / 72, w->pg.mr / 72, w->pg.mt / 72, w->pg.mb / 72);
+    else
+        put(&c, "<pageMargins left=\"0.5\" right=\"0.5\" top=\"0.6\" bottom=\"0.6\" header=\"0.3\" footer=\"0.3\"/>",
+            -1);
+    if (w->pg.fit || w->pg.turn || w->pg.paper || w->pg.zoom) {
+        putf(&c, "<pageSetup paperSize=\"%d\"", PAPERS[MIN(w->pg.paper, LEN(PAPERS) - 1)].no);
+        if (w->pg.zoom && !w->pg.fit) putf(&c, " scale=\"%d\"", w->pg.zoom);
+        if (w->pg.fit) putf(&c, " fitToHeight=\"%d\"", w->pg.fit == 1 ? 0 : 1);
+        if (w->pg.turn) putf(&c, " orientation=\"%s\"", w->pg.turn == 2 ? "landscape" : "portrait");
+        put(&c, "/>", 2);
+    }
     int n = 0;
     for (int i = 0; i < w->nch; i++)
         if (w->ch[i]->sh >= 0) n++;
@@ -1823,8 +1941,14 @@ static char *ods_src(const char *f) {  // of:=SUM([.A1:.B2];[$Other.C3])
     p++;
     struct str o = { 0 };
     bool q = false;
+    int brace = 0;
     for (; *p; p++) {
         if (*p == '"') q = !q;
+        if (!q && (*p == '{' || *p == '}')) brace = *p == '{';
+        if (!q && brace && *p == '|') {
+            put(&o, ";", 1);
+            continue;
+        }
         if (!q && !strncmp(p, "COM.MICROSOFT.", 14)) {
             p += 13;
             continue;
@@ -2001,6 +2125,33 @@ static void ods_style(struct book *b, struct xn *r, const char *name, struct xf 
         }
 }
 
+static void ods_page(const struct xn *more, const char *master, struct wpage *g) {  // the page of a table
+    const struct xn *m = NULL, *l = NULL;
+    for (const struct xn *q = xk(more, "master-styles/master-page"); q && !m; q = xnext(q))
+        if (xa(q, "name") && !strcmp(xa(q, "name"), master ? master : "Default")) m = q;
+    for (const struct xn *q = m && xa(m, "page-layout-name") ? xk(more, "automatic-styles/page-layout") : NULL; q && !l;
+        q = xnext(q))
+        if (xa(q, "name") && !strcmp(xa(q, "name"), xa(m, "page-layout-name"))) l = q;
+    const struct xn *p = xk(l, "page-layout-properties");
+    if (!p) return;
+    double w = odf_len(xa(p, "page-width"), 0), h = odf_len(xa(p, "page-height"), 0), all = odf_len(xa(p, "margin"), 0);
+    for (int i = 0; i < LEN(PAPERS); i++)
+        if (fabs(MIN(w, h) - PAPERS[i].w) < 4 && fabs(MAX(w, h) - PAPERS[i].h) < 4) g->paper = i;
+    g->turn = w > h ? 2 : 0;
+    g->ml = clampf(odf_len(xa(p, "margin-left"), all), 0, 300),
+    g->mr = clampf(odf_len(xa(p, "margin-right"), all), 0, 300);
+    g->mt = clampf(odf_len(xa(p, "margin-top"), all), 0, 300),
+    g->mb = clampf(odf_len(xa(p, "margin-bottom"), all), 0, 300);
+    if (fabsf(g->ml - 36) + fabsf(g->mr - 36) + fabsf(g->mt - 36) + fabsf(g->mb - 36) < 1)
+        g->ml = g->mr = g->mt = g->mb = 0;
+    int zoom = xnum(p, "scale-to", 0), sx = xnum(p, "scale-to-X", 0), sy = xnum(p, "scale-to-Y", 0);
+    if (xnum(p, "scale-to-pages", 0) == 1 || (sx == 1 && sy == 1)) g->fit = 2;
+    else if (sx == 1) g->fit = 1;
+    else if (zoom >= 10 && zoom <= 400 && zoom != 100) g->zoom = zoom;
+    const char *pr = xa(p, "print"), *ce = xa(p, "table-centering");
+    g->lines = pr && strstr(pr, "grid"), g->mid = ce && (!strcmp(ce, "horizontal") || !strcmp(ce, "both"));
+}
+
 static int ods_load(struct book *b, struct zipf *z, const char *text, char *err, int en) {
     struct xml *x = xml_parse(text, strlen(text)), *st = zip_xml(z, "styles.xml");
     struct xn *r = x ? xk(x->root, "document-content") : NULL, *s = xk(r, "body/spreadsheet");
@@ -2027,6 +2178,11 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
     for (struct xn *t = xk(s, "table"); t && n < 250; t = xnext(t), n++) {
         struct ws *w = b->s[n];
         w->dw = 64;
+        for (struct xn *q = xk(r, "automatic-styles/style"); q && xa(t, "style-name"); q = xnext(q))
+            if (xa(q, "name") && !strcmp(xa(q, "name"), xa(t, "style-name"))) {
+                ods_page(ods_more, xa(q, "master-page-name"), &w->pg);
+                break;
+            }
         int c = 0;
         for (struct xn *k = xk(t, "table-column"); k && c < 400; k = xnext(k)) {
             int rep = CLAMP(xint(k, "number-columns-repeated", 1), 1, MAXCOL);
@@ -2056,6 +2212,11 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
             c += rep;
         }
         int row = 0;
+        struct {
+            struct xn *f;
+            int r, c;
+        } fr[64];
+        int nfr = 0;
         struct xn *stack[8];
         int sp = 0;
         for (struct xn *k = t->kid; k || sp; k = k ? k->next : NULL) {
@@ -2072,7 +2233,12 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
                 continue;
             }
             if (!strcmp(k->name, "shapes")) {
-                b->lost |= SL_PICTURES;
+                for (struct xn *f = k->kid; f; f = f->next)
+                    if (f->name && !strcmp(f->name, "frame") && nfr < LEN(fr)) {
+                        fr[nfr].f = f;
+                        fr[nfr].r = fr[nfr].c = 0;
+                        nfr++;
+                    } else if (f->name) b->lost |= SL_PICTURES;
                 continue;
             }
             if (strcmp(k->name, "table-row")) continue;
@@ -2174,8 +2340,13 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
                     id = xf_id(b, o);
                 }
                 if (xk(q, "annotation")) b->lost |= SL_NOTES;
+                for (struct xn *f = xk(q, "frame"); f && nfr < LEN(fr); f = xnext(f)) {
+                    fr[nfr].f = f;
+                    fr[nfr].r = row;
+                    fr[nfr++].c = col;
+                }
                 char *src = f ? ods_src(f) : NULL;
-                bool fok = src && known(src);
+                bool fok = src && fm_known(src);
                 if (src && !fok) b->lost |= SL_FORMULAS;
                 int nr = filled ? MIN(rr, 2000) : 0;
                 if (!filled && id && rr < 200) nr = rr;
@@ -2195,14 +2366,28 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
             }
             row = MIN(MAXROW, row + rr);
         }
+        bk_touch(b);
+        for (int i = 0; i < nfr; i++) {
+            struct chart *g = xk(fr[i].f, "object") ? ods_chart(b, z, n, fr[i].f) : NULL;
+            if (!g) {
+                b->lost |= xk(fr[i].f, "object") ? SL_CHARTS : SL_PICTURES;
+                continue;
+            }
+            pos_ready(b, n);
+            g->x += col_x(fr[i].c);
+            g->y += row_y(fr[i].r);
+            w->ch = realloc(w->ch, (w->nch + 1) * sizeof(*w->ch));
+            w->ch[w->nch++] = g;
+        }
     }
+    ods_view(b, z);
     for (struct xn *k = xk(s, "named-expressions/named-range"); k; k = xnext(k)) {
         const char *nm = xa(k, "name"), *rg = xa(k, "cell-range-address");
         if (!nm || !rg || b->nnm > 2000) continue;
         struct str t = { 0 };
         putf(&t, "=[%s]", rg);
         char *q = ods_src(t.b);
-        if (q && known(q)) bk_name(b, nm, q);
+        if (q && fm_known(q)) bk_name(b, nm, q);
         free(q);
         free(t.b);
     }
@@ -2212,7 +2397,7 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
         struct str t = { 0 };
         putf(&t, "=%.3000s", f);
         char *q = ods_src(t.b);
-        if (q && known(q)) bk_name(b, nm, q);
+        if (q && fm_known(q)) bk_name(b, nm, q);
         free(q);
         free(t.b);
     }
@@ -2224,6 +2409,23 @@ static int ods_load(struct book *b, struct zipf *z, const char *text, char *err,
 }
 
 // ---- csv ----------------------------------------------------------------------------------------
+static int csv_commas(const char *s, const char *e, char sep) {  // for comma_decimal: what the numbers in the text say
+    int sum = 0;
+    if (e - s > 300000) e = s + 300000;
+    while (s < e) {
+        const char *q = s;
+        if (*s == '"') {
+            s++;
+            q = memchr(s, '"', e - s);
+            if (!q) break;
+        } else
+            while (q < e && *q != sep && *q != '\n' && *q != '\r') q++;
+        sum += decimal_vote(s, MIN(q - s, 25));
+        s = q + 1;
+    }
+    return sum > 0 ? 2 : sum < 0 ? 0 : sep == ';';
+}
+
 int csv_read(struct book *b, int sh, int r0, int c0, const char *s, size_t n, char sep, struct area *g) {
     const char *e = s + n;
     if (n > 5 && !strncasecmp(s, "sep=", 4)) {
@@ -2262,8 +2464,8 @@ int csv_read(struct book *b, int sh, int r0, int c0, const char *s, size_t n, ch
     struct ws *w = own_ws(b, sh);
     int r = r0, c = c0, r1 = r0, c1 = c0;
     struct str f = { 0 };
-    bool was = comma_decimal;
-    comma_decimal = sep == ';';
+    int was = comma_decimal;
+    comma_decimal = csv_commas(s, e, sep);
     const char *p = s;
     while (p < e && r < MAXROW) {
         f.n = 0;
@@ -2303,6 +2505,7 @@ int csv_read(struct book *b, int sh, int r0, int c0, const char *s, size_t n, ch
                 else fm = NULL;
             }
             cell_set(w, r, c, v);
+            if (v.t == V_NUM) fm = fmt_exact(t);
             if (fm) {
                 struct xf x = b->xf[xf_at(w, r, c)];
                 if (!x.fmt) {
@@ -2372,11 +2575,12 @@ int book_load(struct book *b, const char *path, char *err, int en) {
             free(m);
             zip_close(z);
         }
-    } else if (n > 8 && !memcmp(s, "\xD0\xCF\x11\xE0", 4)) {
-        snprintf(
-            err, en, "This is the old .xls format of Excel 97, or a table with a password. Save it as .xlsx first.");
-        r = -1;
-    } else {
+    } else if ((n > 8 && !memcmp(s, "\xD0\xCF\x11\xE0", 4)) ||
+        (n > 8 && (u8)s[0] == 9 && s[1] <= 8 && s[2] <= 16 && !s[3]))
+        r = xls97_load(b, (const u8 *)s, n, err, en);
+    else if (x2003_is(s, n)) r = x2003_load(b, s, n, err, en);
+    else if (!ext_in(path, "csv tsv tab txt") && web_is(s, n)) r = web_load(b, path, err, en);
+    else {
         bool wide = n > 2 && ((u8)s[0] == 0xFF || (u8)s[0] == 0xFE);
         if (!wide && n && memchr(s, 0, MIN(n, 8000))) {
             snprintf(err, en, "This is not a table that Sheets can read.");
@@ -2440,18 +2644,26 @@ int book_save(struct book *b, const char *path, char *err, int en) {
         if (g.r1 >= 0) csv_write(b, b->cur, g, ext_in(path, "csv") ? ',' : '\t', &o, false);
         r = write_file(path, o.b ? o.b : "", o.n);
         free(o.b);
-    } else r = ext_in(path, "pdf") ? book_pdf(b, path) : xlsx_save(b, path);
+    } else r = ext_in(path, "pdf") ? book_pdf(b, path) : ext_in(path, "ods") ? ods_save(b, path) : xlsx_save(b, path);
     if (r) snprintf(err, en, "%s", strerror(errno));
     return r;
 }
 
+const struct paper PAPERS[5] = { { "A4", 595.3, 841.9, 9 }, { "Letter", 612, 792, 1 }, { "Legal", 612, 1008, 5 },
+    { "A3", 841.9, 1190.6, 8 }, { "A5", 419.5, 595.3, 11 } };
+
 int book_pdf(struct book *b, const char *path) {
     struct pdf *f = pdf_new(base_name(path));
+    pdf_to(f, path);
     int pages = 0;
-    const float M = 36, FOOT = 18;
     for (int sh = 0; sh < b->ns; sh++) {
         const struct ws *w = b->s[sh];
         if (w->hidden) continue;
+        const struct wpage *how = &w->pg;
+        const struct paper *pa = &PAPERS[MIN(how->paper, LEN(PAPERS) - 1)];
+        bool set = how->ml + how->mr + how->mt + how->mb > 0;
+        const float ML = set ? how->ml : 36, MR = set ? how->mr : 36, MT = set ? how->mt : 36, MB = set ? how->mb : 36,
+                    FOOT = MB >= 40 ? 0 : 18;
         struct area u = area_used(w);
         pos_ready(b, sh);
         for (int r = 0; r < w->nrow; r++)
@@ -2474,9 +2686,15 @@ int book_pdf(struct book *b, const char *path) {
                 u.c1 = MAX(u.c1, w->join[i].c1);
             }
         double wide = col_x(u.c1 + 1), high = row_y(u.r1 + 1);
-        bool land = wide > 595.3 - 2 * M && wide > high * 0.9;
-        float pw = land ? 841.9 : 595.3, ph = land ? 595.3 : 841.9, aw = pw - 2 * M, ah = ph - 2 * M - FOOT,
-              z = clampf(aw / MAX(wide, 1), 0.5f, 1);
+        bool land = how->turn ? how->turn == 2 : wide > pa->w - ML - MR && wide > high * 0.9 && how->fit != 1;
+        float pw = land ? pa->h : pa->w, ph = land ? pa->w : pa->h, aw = MAX(pw - ML - MR, 60),
+              ah = MAX(ph - MT - MB - FOOT, 60), q8 = aw / MAX(wide, 1),
+              z = how->zoom ? how->zoom / 100.f
+            : how->fit == 1 ? clampf(q8, 0.1f, 1)
+            : how->fit      ? clampf(MIN(q8, ah / MAX(high, 1)), 0.1f, 1)
+                            : clampf(q8, 0.5f, 1),
+              MX = ML;
+        if (how->mid && wide * z < aw) MX += (aw - wide * z) / 2;
         int fr = row_y(w->fr) * z < ah * 0.4 ? MIN(w->fr, u.r1 + 1) : 0,
             fc = col_x(w->fc) * z < aw * 0.4 ? MIN(w->fc, u.c1 + 1) : 0;
         double hh = row_y(fr) * z, ww = col_x(fc) * z;
@@ -2515,12 +2733,12 @@ int book_pdf(struct book *b, const char *path) {
                             mark = true;
                         }
                         struct box o = c->clip;
-                        double y = M + hh - row_y(r0) * z, x = M + ww - col_x(c0) * z;
+                        double y = MT + hh - row_y(r0) * z, x = MX + ww - col_x(c0) * z;
                         struct {
                             struct area g;
                             double x, y;
-                        } Q[4] = { { { r0, c0, r1, c1 }, x, y }, { { 0, c0, fr - 1, c1 }, x, M },
-                            { { r0, 0, r1, fc - 1 }, M, y }, { { 0, 0, fr - 1, fc - 1 }, M, M } };
+                        } Q[4] = { { { r0, c0, r1, c1 }, x, y }, { { 0, c0, fr - 1, c1 }, x, MT },
+                            { { r0, 0, r1, fc - 1 }, MX, y }, { { 0, 0, fr - 1, fc - 1 }, MX, MT } };
                         for (int i = 0; i < 4; i++) {
                             struct area g = Q[i].g;
                             if (g.r1 < g.r0 || g.c1 < g.c0) continue;
@@ -2529,25 +2747,26 @@ int book_pdf(struct book *b, const char *path) {
                             clip_to(c,
                                 R(X - 1, Y - 1, (col_x(g.c1 + 1) - col_x(g.c0)) * z + 2,
                                     (row_y(g.r1 + 1) - row_y(g.r0)) * z + 2));
-                            cells_draw(c, b, sh, g, Q[i].x, Q[i].y, z, CD_PAPER, -1, -1);
+                            cells_draw(
+                                c, b, sh, g, Q[i].x, Q[i].y, z, how->lines ? CD_PAPER | CD_LINES : CD_PAPER, -1, -1);
                             c->clip = o;
                             pos_ready(b, sh);
                         }
-                        float cx = c0 == fc ? M : M + ww, cy = r0 == fr ? M : M + hh;
+                        float cx = c0 == fc ? MX : MX + ww, cy = r0 == fr ? MT : MT + hh;
                         clip_to(c,
-                            R(cx, cy, MIN(aw - (cx - M), x + col_x(c1 + 1) * z - cx + 1),
-                                MIN(ah - (cy - M), y + row_y(r1 + 1) * z - cy + 1)));
+                            R(cx, cy, MIN(aw - (cx - MX), x + col_x(c1 + 1) * z - cx + 1),
+                                MIN(ah - (cy - MT), y + row_y(r1 + 1) * z - cy + 1)));
                         for (int i = 0; i < w->nch; i++) {
                             const struct chart *k = w->ch[i];
                             struct rect q = R(x + k->x * z, y + k->y * z, k->w * z, k->h * z);
-                            if (q.y > M + ah || q.y + q.h < M || q.x > M + aw || q.x + q.w < M) continue;
+                            if (q.y > MT + ah || q.y + q.h < MT || q.x > MX + aw || q.x + q.w < MX) continue;
                             fill(c, q, RGB(0xFFFFFF));
                             chart_draw(c, b, k, q, z, false);
                             round_line(c, q, 0, 0.5f, RGB(0xD8DCE2));
                         }
                         c->clip = o;
                         pos_ready(b, sh);
-                        struct rect q = R(M, ph - M - 10, pw - 2 * M, 12);
+                        struct rect q = R(ML, FOOT ? ph - MB - 10 : ph - MB * .6f - 6, aw, 12);
                         text_in(c, q, A_LEFT, F_REG, 8, w->name, RGB(0x8A93A3));
                         text_in(c, q, A_RIGHT, F_REG, 8, sfmt("%d / %d", pages - first, total), RGB(0x8A93A3));
                     }

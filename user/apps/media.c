@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sound output, songs and their tags, AVI files, MPEG-1 films.
 #include "media.h"
+#include "filmio.h"
 #include <sys/ioctl.h>
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wall"
@@ -205,7 +206,7 @@ static void to_stereo(float *d, const float *s, int n, int ch) {
 }
 
 // ---- songs --------------------------------------------------------------------------------------
-enum { K_MP3, K_FLAC, K_WAV };
+enum { K_MP3, K_FLAC, K_WAV, K_FILM };
 
 // buf holds the file from pos - n on
 struct mp3 {
@@ -233,6 +234,7 @@ struct track {
     u64 skip;
     bool over;
     char info[80];
+    struct fsound *fs;  // K_FILM: the program "film" unpacks it
 };
 
 // length of the frame that begins here, 0 when none does
@@ -387,6 +389,12 @@ static int mp3_read(struct track *t, float *out) {  // one frame; 0 at the end
     return 0;
 }
 
+static bool elsewhere(const u8 *h,
+    const char *path) {  // only the program "film" knows these: MP4, Ogg, Matroska, Windows Media, plain AAC
+    return !memcmp(h + 4, "ftyp", 4) || !memcmp(h, "OggS", 4) || !memcmp(h, "\x1A\x45\xDF\xA3", 4) ||
+        !memcmp(h, "\x30\x26\xB2\x75", 4) || (h[0] == 0xFF && (h[1] & 0xF6) == 0xF0) || ext_in(path, "aac");
+}
+
 struct track *track_open(const char *path) {
     struct track *t = calloc(1, sizeof(*t));
     u8 h[12] = { 0 };
@@ -398,6 +406,16 @@ struct track *track_open(const char *path) {
     }
     close(fd);
     bool ok = false;
+    if (elsewhere(h, path)) {
+        struct film_info i;
+        char err[200];
+        t->kind = K_FILM, t->fs = fsound_open(path, &i, err, sizeof(err));
+        if (!t->fs) return free(t), NULL;
+        t->secs = i.secs, t->rate = i.rate, t->ch = 2;
+        snprintf(t->info, sizeof(t->info), "%.79s",
+            i.video ? strstr(i.what, "\xC2\xB7 ") ? strstr(i.what, "\xC2\xB7 ") + 3 : i.what : i.what);
+        return t;
+    }
     if (!memcmp(h, "RIFF", 4) || !memcmp(h, "RIFX", 4) || !memcmp(h, "RF64", 4) || !memcmp(h, "FORM", 4)) {
         t->kind = K_WAV;
         ok = drwav_init_file(&t->w, path, NULL);
@@ -467,6 +485,13 @@ static int raw_read(struct track *t) {  // into tmp, stereo, at the rate of the 
 
 int track_read(struct track *t, float *out, int max) {
     int k = 0;
+    while (t->fs && k < max) {
+        i16 b[1024 * 2];
+        int n = fsound_read(t->fs, b, MIN(max - k, 1024));
+        for (int i = 0; i < n * 2; i++) out[k * 2 + i] = b[i] / 32768.f;
+        if (!n) return k;
+        k += n;
+    }
     while (k < max) {
         if (t->rs.same) {
             if (!t->rs.cap) {
@@ -512,6 +537,7 @@ int track_read(struct track *t, float *out, int max) {
 
 void track_seek(struct track *t, double s) {
     s = clampf(s, 0, t->secs);
+    if (t->fs) return fsound_seek(t->fs, s);
     u64 f = (u64)(s * t->rate);
     t->over = false;
     t->skip = 0;
@@ -543,7 +569,8 @@ const char *track_info(const struct track *t) { return t->info; }
 
 void track_close(struct track *t) {
     if (!t) return;
-    if (t->kind == K_FLAC) drflac_close(t->f);
+    if (t->fs) fsound_close(t->fs);
+    else if (t->kind == K_FLAC) drflac_close(t->f);
     else if (t->kind == K_WAV) drwav_uninit(&t->w);
     else {
         close(t->m->fd);
@@ -721,7 +748,7 @@ static void id3_read(const u8 *b, size_t n, struct tags *t, struct image **cover
                 while (o < l && d[o]) o++;
                 o++;
             }
-            if (o < l) *cover = image_decode(d + o, l - o);
+            if (o < l) *cover = image_decode_fit(d + o, l - o, 800, 800);
         }
 #undef F
     }
@@ -760,6 +787,15 @@ bool tags_read(const char *path, struct tags *t, struct image **cover) {
     if (n < 12) {
         close(fd);
         return false;
+    }
+    if (elsewhere(h, path)) {
+        struct film_info i;
+        close(fd);
+        if (!film_info(path, &i) || !i.audio) return false;
+        snprintf(t->title, sizeof(t->title), "%s", i.title), snprintf(t->artist, sizeof(t->artist), "%s", i.artist),
+            snprintf(t->album, sizeof(t->album), "%s", i.album);
+        t->secs = i.secs;
+        return true;
     }
     long id = id3_size(h, n);
     if (id) {
@@ -815,7 +851,7 @@ bool tags_read(const char *path, struct tags *t, struct image **cover) {
                             if (i + 4 <= l) {
                                 u32 m = be32(b + i);
                                 i += 4;
-                                if (m <= l - i) *cover = image_decode(b + i, m);
+                                if (m <= l - i) *cover = image_decode_fit(b + i, m, 800, 800);
                             }
                         }
                     }
@@ -1060,6 +1096,8 @@ struct movie_in {
     int np, pp;
     double at_;
     bool aend;
+    struct film *film;  // the program "film" unpacks it
+    struct fsound *fs;
 };
 
 static bool has_tables(const u8 *d, size_t n) {
@@ -1208,6 +1246,20 @@ static struct movie *avi_open(int fd, u64 size, char *err, int en) {
     return m;
 }
 
+static struct movie *far_open(const char *path, char *err, int en) {
+    struct film_info i;
+    struct film *f = film_open(path, &i, err, en);
+    if (!f) return NULL;
+    struct movie *m = calloc(1, sizeof(*m));
+    struct movie_in *in = m->in = calloc(1, sizeof(*in));
+    char e[200];
+    in->fd = -1, in->film = f, m->far_ = true;
+    m->w = i.w, m->h = i.h, m->fps = (double)i.num / i.den, m->secs = i.secs;
+    snprintf(m->what, sizeof(m->what), "%s", i.what);
+    if (i.audio) in->fs = fsound_open(path, NULL, e, sizeof(e)), m->sound = in->fs;
+    return m;
+}
+
 struct movie *movie_open(const char *path, char *err, int en) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     struct stat st;
@@ -1218,18 +1270,12 @@ struct movie *movie_open(const char *path, char *err, int en) {
     }
     u8 h[12] = { 0 };
     pread(fd, h, 12, 0);
-    if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "AVI ", 4)) return avi_open(fd, st.st_size, err, en);
+    if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "AVI ", 4)) {
+        struct movie *m = avi_open(fd, st.st_size, err, en);
+        return m || !film_there() ? m : far_open(path, err, en);
+    }
     close(fd);
-    if (!memcmp(h + 4, "ftyp", 4) || !memcmp(h, "\x1A\x45\xDF\xA3", 4)) {
-        snprintf(err, en,
-            "MP4 and Matroska films use patented or very large decoders that VectraOS does not have. On another computer ffmpeg turns them into a film that plays here:\nffmpeg -i film.mp4 -c:v mjpeg -q:v 4 -c:a pcm_s16le film.avi");
-        return NULL;
-    }
-    if (be32(h) != 0x1BA && be32(h) != 0x1B3) {
-        snprintf(
-            err, en, "This is not a film that the player knows. It plays AVI files with Motion JPEG and MPEG-1 files.");
-        return NULL;
-    }
+    if (be32(h) != 0x1BA && be32(h) != 0x1B3) return far_open(path, err, en);
     struct movie *m = calloc(1, sizeof(*m));
     struct movie_in *in = m->in = calloc(1, sizeof(*in));
     in->fd = -1;
@@ -1301,6 +1347,8 @@ static struct image *from_plm(plm_frame_t *f) {
 bool movie_next(struct movie *m, struct packet *p) {
     struct movie_in *in = m->in;
     *p = (struct packet){ .len = 1 / m->fps };
+    if (in->film)
+        return film_next(in->film, m->most_w ? m->most_w : m->w, m->most_h ? m->most_h : m->h, &p->im, &p->at, &p->len);
     if (in->pv) {
         plm_frame_t *f = plm_decode_video(in->pv);
         if (!f) return false;
@@ -1437,6 +1485,14 @@ int movie_sound(struct movie *m, float *out, int max, double *at) {
     struct movie_in *in = m->in;
     if (!m->sound) return 0;
     int k = 0;
+    if (in->fs) {
+        i16 b[1024 * 2];
+        *at = in->at_;
+        k = fsound_read(in->fs, b, MIN(max, 1024));
+        for (int i = 0; i < k * 2; i++) out[i] = b[i] / 32768.f;
+        in->at_ += k / (double)RATE;
+        return k;
+    }
     while (k < max) {
         if (in->rs_rate != in->arate) {
             rs_free(&in->rs);
@@ -1477,6 +1533,11 @@ int movie_sound(struct movie *m, float *out, int max, double *at) {
 void movie_seek(struct movie *m, double t, bool sound) {
     struct movie_in *in = m->in;
     t = MAX(t, 0);
+    if (in->film) {
+        if (!sound) film_seek(in->film, t, false);
+        else if (in->fs) fsound_seek(in->fs, t), in->at_ = t;
+        return;
+    }
     if (sound) {
         if (!m->sound) return;
         in->aend = false;
@@ -1531,6 +1592,7 @@ void movie_seek(struct movie *m, double t, bool sound) {
 void movie_close(struct movie *m) {
     if (!m) return;
     struct movie_in *in = m->in;
+    film_close(in->film), fsound_close(in->fs);
     if (in->pv) plm_destroy(in->pv);
     if (in->pa) plm_destroy(in->pa);
     if (in->vd) plm_video_destroy(in->vd);

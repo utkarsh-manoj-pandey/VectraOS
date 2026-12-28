@@ -195,6 +195,20 @@ static void port_clear(struct hub *h, int p, u32 st) {
         }
 }
 
+static bool hub_reset(void *a, int p) {
+    struct hub *h = a;
+    u32 st = 0;
+    port_feature(h, p, h->ss && h->fails[p] ? 28 : 4, true);
+    for (int i = 0; i < 80; i++) {
+        ksleep_ms(10);
+        if (!port_status(h, p, &st)) return false;
+        if (st & (1 << 20 | 1 << 21) || !(st & 1)) break;
+    }
+    port_clear(h, p, st & ~(1u << 16));
+    ksleep_ms(12);
+    return true;
+}
+
 static void hub_port(struct hub *h, int p) {
     u32 st;
     if (!port_status(h, p, &st)) return;
@@ -204,25 +218,17 @@ static void hub_port(struct hub *h, int p) {
         usb_detach(h->child[p]);
         h->child[p] = NULL;
     }
-    if (!(st & 1) || h->child[p] || h->fails[p] >= 3) return;
+    if (!(st & 1) || h->child[p] || h->fails[p] >= 4) return;
     ksleep_ms(100);  // let the contacts settle
     if (!port_status(h, p, &st) || !(st & 1)) return;
-    if (!h->ss || !(st & 2) || h->fails[p]) {
-        port_feature(h, p, h->ss && h->fails[p] ? 28 : 4, true);
-        for (int i = 0; i < 80; i++) {
-            ksleep_ms(10);
-            if (!port_status(h, p, &st) || st & (1 << 20 | 1 << 21) || !(st & 1)) break;
-        }
-        port_clear(h, p, st & ~(1u << 16));
-        ksleep_ms(12);
-        if (!port_status(h, p, &st)) return;
-    }
+    if ((!h->ss || !(st & 2) || h->fails[p]) && (!hub_reset(h, p) || !port_status(h, p, &st))) return;
     if ((st & 3) == 3)
         h->child[p] = usb_attach(h->d->hc, h->d, p,
             h->ss              ? h->d->speed
                 : st & 1 << 9  ? USB_LOW
                 : st & 1 << 10 ? USB_HIGH
-                               : USB_FULL);
+                               : USB_FULL,
+            h->fails[p], hub_reset, h);
     if (!h->child[p]) {
         h->fails[p]++;
         h->pending = true;
@@ -276,14 +282,23 @@ static bool is_rndis(struct usb_if *i) {
         (i->cls == 0xEF && i->sub == 4 && i->proto == 1);
 }
 
+static int get_desc(struct usb_dev *d, int what, void *buf, int len, int least) {  // some need to be asked again
+    int r = -EIO;
+    for (int i = 0; i < 3 && r < least && !d->gone; i++) {
+        if (i) ksleep_ms(20);
+        r = usb_control(d, 0x80, 6, what, 0, buf, len);
+    }
+    return r >= least ? r : -EIO;
+}
+
 static int read_config(struct usb_dev *d, int n) {
     u8 h[9];
-    if (usb_control(d, 0x80, 6, 0x200 | n, 0, h, 9) < 9) return -EIO;
+    if (get_desc(d, 0x200 | n, h, 9, 9) < 0) return -EIO;
     int len = h[2] | h[3] << 8;
     if (len < 9 || len > 8192) return -EIO;
     kfree(d->cfg);
     if (!(d->cfg = kzalloc(len))) return -ENOMEM;
-    d->cfglen = usb_control(d, 0x80, 6, 0x200 | n, 0, d->cfg, len);
+    d->cfglen = get_desc(d, 0x200 | n, d->cfg, len, 9);
     if (d->cfglen < 9) return -EIO;
     // some adapters offer the same function in two dialects
     int best = 0;
@@ -300,7 +315,36 @@ static int read_config(struct usb_dev *d, int n) {
 }
 
 static const char *const speeds[] = { "", "full speed", "low speed", "high speed", "SuperSpeed", "SuperSpeed+" };
-struct usb_dev *usb_attach(struct usb_hc *hc, struct usb_dev *parent, int port, int speed) {
+
+// The device is asked for its descriptor at address 0 and is reset again before it gets an address. That is what
+// Windows does, and the only order that some keyboards were ever tried with. Others need it the short way.
+static int introduce(struct usb_dev *d, int attempt, bool (*reset)(void *, int), void *arg) {
+    u8 *q = d->desc, first[64];
+    const struct usb_hc_ops *ops = d->hc->ops;
+    int mps = d->speed == USB_HIGH ? 64 : 8;
+    if (d->speed >= USB_SUPER) {
+        if (ops->attach(d, true)) return -EIO;
+        ksleep_ms(10);
+        return get_desc(d, 0x100, q, 18, 18);
+    }
+    if (attempt % 2 == 0) {
+        if (ops->attach(d, false)) return -EIO;
+        int r = usb_control(d, 0x80, 6, 0x100, 0, first, 64);
+        if (r >= 8 && first[7] >= 8 && first[7] <= 64) mps = first[7];
+        ops->detach(d);
+        if (!reset(arg, d->port)) return -EIO;
+    }
+    if (attempt >= 2) ksleep_ms(200);
+    if (ops->attach(d, true)) return -EIO;
+    ksleep_ms(attempt >= 2 ? 100 : 10);
+    if (mps != (d->speed == USB_HIGH ? 64 : 8) && ops->ep0_size(d, mps)) return -EIO;
+    if (get_desc(d, 0x100, q, 8, 8) < 0) return -EIO;
+    if (q[7] < 8 || (q[7] != mps && ops->ep0_size(d, q[7]))) return -EIO;
+    return get_desc(d, 0x100, q, 18, 18);
+}
+
+struct usb_dev *usb_attach(struct usb_hc *hc, struct usb_dev *parent, int port, int speed, int attempt,
+    bool (*reset)(void *arg, int port), void *arg) {
     struct usb_dev *d = kzalloc(sizeof(*d));
     u8 *q = d ? d->desc : NULL;
     if (!d) return NULL;
@@ -329,13 +373,7 @@ struct usb_dev *usb_attach(struct usb_hc *hc, struct usb_dev *parent, int port, 
             }
         }
     }
-    if (!d->ep[0] || hc->ops->attach(d)) goto fail;
-    ksleep_ms(10);
-    if (usb_control(d, 0x80, 6, 0x100, 0, q, 8) < 8) goto fail;
-    int mps = speed >= USB_SUPER ? 1 << (q[7] & 15) : q[7];
-    if (mps != (speed >= USB_SUPER ? 512 : speed == USB_HIGH ? 64 : 8) && (mps < 8 || hc->ops->ep0_size(d, mps)))
-        goto fail;
-    if (usb_control(d, 0x80, 6, 0x100, 0, q, 18) < 18) goto fail;
+    if (!d->ep[0] || introduce(d, attempt, reset, arg) < 0) goto fail;
     d->vendor = q[8] | q[9] << 8;
     d->product = q[10] | q[11] << 8;
     char a[40] = "", b[60] = "";

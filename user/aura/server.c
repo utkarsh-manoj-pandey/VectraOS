@@ -9,6 +9,8 @@
 
 struct desk D;
 bool headless;
+int malloc_trim(size_t keep);  // user/lib/heap.c
+
 static int in_fd = -1, hp_fd = -1, listen_fd = -1, wake_fd[2];
 static struct vx_hotplug hp;
 
@@ -28,7 +30,7 @@ static struct {
     bool on;
 } cur;
 
-static bool night_on;
+static bool night_on;  // the colours are changed on their way to the screen
 static __m128i night_k;
 
 static bool screen_map(void) {
@@ -447,6 +449,57 @@ static struct box an_box(const struct window *w, float *al) {  // where an anima
 
 static int ws_off(const struct window *w) { return ws_t ? (int)(((w->ws - D.ws) + ws_shift) * D.w) : 0; }
 
+// Part of a row of a window, in its memory or in d.
+static const u32 *win_row(const struct sbuf *f, int y, int x, int n, u32 *d) {
+    return strip_row(f->mem, f->size, f->s[y / STRIP], f->w, y % STRIP, x, n, d);
+}
+
+static struct image *win_picture(const struct window *w) {
+    const struct sbuf *f = w->front;
+    struct image *m = image_new(f->w, f->h);
+    for (int y = 0; m && y < f->h; y++) {
+        u32 *d = m->px + (size_t)y * f->w;
+        const u32 *p = win_row(f, y, 0, f->w, d);
+        if (p != d) memcpy(d, p, (size_t)f->w * 4);
+    }
+    return m;
+}
+
+// A window that is growing, shrinking or changing its shape right now.
+static void draw_scaled(struct canvas *c, const struct sbuf *f, struct box b, float r, int a) {
+    static u32 *row[3];  // two rows of the window, and the result
+    static int cap, at[2];
+    struct box k = clipped(b, c->clip);
+    int w = b.x1 - b.x0, h = b.y1 - b.y0, n = k.x1 - k.x0;
+    if (n <= 0 || k.y1 <= k.y0) return;
+    if (MAX(f->w, D.w) > cap) {
+        cap = MAX(f->w, D.w);
+        for (int i = 0; i < 3; i++) row[i] = realloc(row[i], (size_t)cap * 4);
+    }
+    const u32 *l[2] = { 0 };
+    at[0] = at[1] = -1;
+    float st = (float)f->w / w * 256;
+    for (int y = k.y0; y < k.y1; y++) {
+        int fy = CLAMP((int)(((y - b.y0 + 0.5f) * f->h / h - 0.5f) * 256), 0, (f->h - 1) * 256), ty = fy & 255;
+        for (int i = 0; i < 2; i++) {
+            int j = MIN((fy >> 8) + i, f->h - 1), q = j & 1;  // neighbours are never in the same place
+            if (at[q] != j) l[q] = win_row(f, at[q] = j, 0, f->w, row[q]);
+        }
+        const u32 *l0 = l[(fy >> 8) & 1], *l1 = l[MIN((fy >> 8) + 1, f->h - 1) & 1];
+        for (int x = 0; x < n; x++) {
+            int fx = CLAMP((int)((k.x0 + x - b.x0 + 0.5f) * st - 128), 0, (f->w - 1) * 256);
+            int i = fx >> 8, j = MIN(i + 1, f->w - 1), tx = fx & 255;
+#define L2(a, b, t)                                                               \
+    ((((a) & 0xFF00FF) * (256 - (t)) + ((b) & 0xFF00FF) * (t)) >> 8 & 0xFF00FF) | \
+        (((((a) >> 8) & 0xFF00FF) * (256 - (t)) + (((b) >> 8) & 0xFF00FF) * (t)) & 0xFF00FF00)
+            u32 p = L2(l0[i], l0[j], tx), q = L2(l1[i], l1[j], tx);
+            row[2][x] = L2(p, q, ty);
+#undef L2
+        }
+        put_line(c->px + (size_t)y * c->stride + k.x0, row[2], k.x0, n, y, b, r, false, a);
+    }
+}
+
 static void draw_window(struct canvas *c, struct window *w) {
     const struct sbuf *f = w->front;
     if (!f) return;
@@ -471,15 +524,23 @@ static void draw_window(struct canvas *c, struct window *w) {
         if (P.glass) draw_glass(c, b, rad * D.s, alpha(T.bg, T.dark ? 0.62f : 0.70f), a);
         else round_fill(c, r, rad, alpha(T.bg, al));
     }
-    if (scaled) {
-        struct image m = { f->w, f->h, f->px };
-        draw_image(c, &m, r, rad, al);
-    } else {
+    if (scaled) draw_scaled(c, f, b, rad * D.s, a);
+    else {
+        static u32 *tmp;
+        static int cap;
+        if (f->w > cap) {
+            cap = f->w;
+            tmp = realloc(tmp, (size_t)cap * 4);
+        }
         struct box k = clipped(b, c->clip);
-        for (int y = k.y0; y < k.y1; y++)
-            if (k.x1 > k.x0)
-                put_line(c->px + (size_t)y * c->stride + k.x0, f->px + (size_t)(y - b.y0) * f->w + (k.x0 - b.x0), k.x0,
-                    k.x1 - k.x0, y, b, rad * D.s, !alpha_, a);
+        int ri = (int)ceilf(rad * D.s), n = k.x1 - k.x0;
+        for (int y = k.y0; y < k.y1 && n > 0; y++) {
+            u32 *d = c->px + (size_t)y * c->stride + k.x0;
+            // where nothing shines through, the row is unpacked right into the picture of the screen
+            bool plain = !alpha_ && a == 255 && !(ri && (y < b.y0 + ri || y >= b.y1 - ri));
+            const u32 *s = win_row(f, y - b.y0, k.x0 - b.x0, n, plain ? d : tmp);
+            if (s != d) put_line(d, s, k.x0, n, y, b, rad * D.s, !alpha_, a);
+        }
     }
     if (!w->full && !(w->max && !w->snapped))
         round_line(c, r, rad, 1 / D.s, alpha(T.dark ? 0x30FFFFFF : 0x30000000, al));
@@ -731,6 +792,8 @@ static void post(struct window *w, int type, int a, int b, int c, int d, float x
     client_send(w->cl, &m, NULL, 0, -1);
 }
 
+void win_key(struct window *w, int code, int ch) { post(w, S_KEY, code, 0, ch, 0, 0, 0); }
+
 static int state_of(const struct window *w) {
     return (D.focus == w ? 1 : 0) | (w->max && !w->snapped ? 2 : 0) | (w->full ? 4 : 0);
 }
@@ -942,24 +1005,20 @@ void win_ask_close(struct window *w) {
 struct image *win_thumb(struct window *w, int maxw, int maxh) {
     if (!w->front) return NULL;
     float k = MIN(MIN((float)maxw / w->front->w, (float)maxh / w->front->h), 1);
-    struct image m = { w->front->w, w->front->h, w->front->px },
-                 *t = image_scaled(&m, MAX(1, w->front->w * k), MAX(1, w->front->h * k));
+    struct image *m = win_picture(w), *t = m ? image_scaled(m, MAX(1, w->front->w * k), MAX(1, w->front->h * k)) : NULL;
+    image_free(m);
     if (t && w->flags & W_ALPHA)
         for (int i = 0; i < t->w * t->h; i++) t->px[i] = over(premul(T.bg), t->px[i]);
     return t;
 }
 
-static void sbuf_free(struct sbuf *b) {
-    if (b) {
-        munmap(b->px, (size_t)b->w * b->h * 4);
-        free(b);
-    }
-}
-
 static void win_free(struct window *w) {
-    for (int i = 0; i < 2; i++)
-        if (w->buf[i] != w->front) sbuf_free(w->buf[i]);
-    sbuf_free(w->front);
+    if (w->mem) munmap((void *)w->mem, w->size);
+    if (w->front) {
+        munmap((void *)w->front->mem, w->front->size);
+        free(w->front->s);
+        free(w->front);
+    }
     image_free(w->thumb);
     for (int i = 0; i < D.nwin; i++)
         if (D.win[i] == w) {
@@ -1042,13 +1101,30 @@ static void first_place(struct window *w) {
     }
 }
 
-static void on_commit(struct window *w, int i, const int *box, int nbox) {
-    struct sbuf *b = i == 0 || i == 1 ? w->buf[i] : NULL, *old = w->front;
-    if (!b) return;
-    bool sized = !old || old->w != b->w || old->h != b->h;
-    w->front = b;
+// The app has painted some strips. pw x ph: the size it knew then; strips that are missing after a change of the size
+// stay empty.
+static void on_commit(struct window *w, int pw, int ph, const struct news *nw, int n) {
+    if (pw < 1 || ph < 1 || pw > 16384 || ph > 16384 || (!w->front && !w->mem)) return;
+    struct sbuf *b = w->front;
+    if (!b && !(w->front = b = calloc(1, sizeof(*b)))) return;
+    bool sized = b->w != pw || b->h != ph;
+    if (w->mem) {
+        if (b->mem) munmap((void *)b->mem, b->size);
+        b->mem = w->mem;
+        b->size = w->size;
+        w->mem = NULL;
+    }
+    if (sized) {
+        free(b->s);
+        b->n = (ph + STRIP - 1) / STRIP;
+        b->s = calloc(b->n, sizeof(*b->s));
+        b->w = pw;
+        b->h = ph;
+        if (!b->s) exit(1);
+    }
+    for (int i = 0; i < n; i++)
+        if (nw[i].at < b->n) b->s[nw[i].at] = nw[i].s;
     w->waiting = true;
-    if (old && old != w->buf[0] && old != w->buf[1]) sbuf_free(old);
     if (w->cl) w->cl->close_asked = 0;
     if (!w->shown) {
         w->shown = true;
@@ -1061,10 +1137,14 @@ static void on_commit(struct window *w, int i, const int *box, int nbox) {
         shell_windows();
     } else if (sized) settle(w);
     else if (win_drawn(w)) {
-        if (nbox >= 4 && !w->an && !ws_t)
-            damage_box(
-                w->x + MAX(box[0], 0), w->y + MAX(box[1], 0), w->x + MIN(box[2], w->w), w->y + MIN(box[3], w->h));
-        else damage_win(w);
+        if (w->an || ws_t) damage_win(w);
+        else
+            for (int i = 0; i < n; i++)
+                if (nw[i].x1 > nw[i].x0) {
+                    int y = w->y + nw[i].at * STRIP;
+                    damage_box(w->x + nw[i].x0, MIN(y + nw[i].y0, w->y + w->h), w->x + MIN(nw[i].x1, w->w),
+                        MIN(y + nw[i].y1, w->y + w->h));
+                }
     }
     if (sized) {
         w->cfg_out = false;
@@ -1081,6 +1161,7 @@ void surf_event_leave(struct surf *s);
 static struct {
     int fd, len, serial;
     char *own;
+    double until;  // a secret, forgotten then
 } clip = { .fd = -1 };
 
 static void send_clip(struct client *c) {
@@ -1098,6 +1179,7 @@ void clipboard_set(const char *s, int n) {
     if (clip.fd >= 0) close(clip.fd);
     clip.fd = fd;
     clip.len = n;
+    clip.until = 0;
     clip.serial++;
     free(clip.own);
     clip.own = NULL;
@@ -1305,22 +1387,16 @@ static void handle(struct client *c, struct msg *m, int fd) {
         }
         break;
     case C_BUFFER:
-        if (w && fd >= 0 && (m->a == 0 || m->a == 1) && m->b > 0 && m->c > 0 && m->b <= 16384 && m->c <= 16384 &&
-            sealed(fd, (size_t)m->b * m->c * 4)) {
-            struct sbuf *b = calloc(1, sizeof(*b));
-            b->w = m->b;
-            b->h = m->c;
-            b->px = mmap(NULL, (size_t)b->w * b->h * 4, PROT_READ, MAP_SHARED, fd, 0);
-            if (b->px == MAP_FAILED) {
-                free(b);
-                break;
-            }
-            if (w->buf[m->a] != w->front) sbuf_free(w->buf[m->a]);
-            w->buf[m->a] = b;
+        if (w && fd >= 0 && m->a > 0 && sealed(fd, m->a)) {
+            void *p = mmap(NULL, m->a, PROT_READ, MAP_SHARED, fd, 0);
+            if (p == MAP_FAILED) break;
+            if (w->mem) munmap((void *)w->mem, w->size);
+            w->mem = p;
+            w->size = m->a;
         }
         break;
     case C_COMMIT:
-        if (w && !w->closing) on_commit(w, m->a, (const int *)m->data, m->len / 4);
+        if (w && !w->closing) on_commit(w, m->a, m->b, (const struct news *)m->data, m->len / sizeof(struct news));
         break;
     case C_TITLE:
         if (w) {
@@ -1340,6 +1416,9 @@ static void handle(struct client *c, struct msg *m, int fd) {
             else if (m->a == 2) win_maximize(w, -1);
             else if (m->a == 3) win_full(w, -1);
             else if (m->a == 4) shell_window_menu(w);
+            else if (m->a == 5) win_focus(w);
+            else if (m->a == 6) w->held = true;
+            else if (m->a == 7) w->least_w = CLAMP(m->b, 0, 4000), w->least_h = CLAMP(m->c, 0, 4000);
         }
         break;
     case C_CURSOR:
@@ -1356,8 +1435,26 @@ static void handle(struct client *c, struct msg *m, int fd) {
             c->clip = ++clip.serial;
             free(clip.own);
             clip.own = NULL;
+            clip.until = m->b > 0 ? D.t + m->b : 0;
+            if (!clip.until && clip.len <= 64 << 10) {
+                char *b = malloc(clip.len + 1);
+                ssize_t n = b ? pread(clip.fd, b, clip.len, 0) : 0;
+                if (n > 0) clip_note(b, n);
+                free(b);
+            }
         }
         break;
+    case C_MEDIA: {
+        size_t a = strlen(s) + 1;
+        if (c->med != m->a) c->med_t = D.t;
+        c->med = CLAMP(m->a, 0, 2);
+        c->med_vol = CLAMP(m->b, -1, 100);
+        c->med_tracks = m->c;
+        snprintf(c->med_title, sizeof(c->med_title), "%s", s);
+        snprintf(c->med_text, sizeof(c->med_text), "%s", a < m->len ? s + a : "");
+        parts_touch();
+        break;
+    }
     case C_NOTIFY: {
         size_t a = strlen(s) + 1;
         const char *t = a < m->len ? s + a : "", *i = a + strlen(t) + 1 < m->len ? t + strlen(t) + 1 : "info";
@@ -1432,7 +1529,9 @@ static void client_drop(struct client *c) {
         free(q);
     }
     close(c->fd);
+    bool played = c->med;
     free(c);
+    if (played) parts_touch();
 }
 
 static void client_read(struct client *c) {
@@ -1614,7 +1713,8 @@ static void pointer_moved(void) {
     if (grab.kind == G_SIZE && grab.w) {
         struct window *w = grab.w;
         struct box b = grab.at;
-        int dx = D.mx - grab.x, dy = D.my - grab.y, mw = (int)(280 * D.s), mh = (int)(180 * D.s);
+        int dx = D.mx - grab.x, dy = D.my - grab.y, mw = MIN((int)(MAX(280, w->least_w) * D.s), D.work.x1 - D.work.x0),
+            mh = MIN((int)(MAX(180, w->least_h) * D.s), D.work.y1 - D.work.y0);
         if (grab.edge & 1) b.x0 = MIN(b.x0 + dx, b.x1 - mw);
         if (grab.edge & 2) b.x1 = MAX(b.x1 + dx, b.x0 + mw);
         if (grab.edge & 4) b.y0 = MAX(MIN(b.y0 + dy, b.y1 - mh), D.work.y0);
@@ -1672,8 +1772,23 @@ static void pointer_rests(void) {  // windows open, close and grow under a point
     if (w != hover_win) pointer_moved();
 }
 
+#ifdef VX_HOST
+#define TRACE(...)                              \
+    do {                                        \
+        static FILE *o;                         \
+        const char *f = getenv("AURA_TRACE");   \
+        if (f && (o = o ? o : fopen(f, "a"))) { \
+            fprintf(o, __VA_ARGS__);            \
+            fflush(o);                          \
+        }                                       \
+    } while (0)
+#else
+#define TRACE(...) (void)0
+#endif
+
+static double last;                    // press, for double clicks
 static void press(int b, bool down) {  // 1 left, 2 right, 3 middle
-    static double last;
+    TRACE("%s %d at %d %d\n", down ? "press" : "release", b, D.mx, D.my);
     static int lx, ly, lb;
     bool dbl = false;
     if (down) {
@@ -1785,18 +1900,46 @@ static void press(int b, bool down) {  // 1 left, 2 right, 3 middle
     }
 }
 
-static void wheel(float y, float x) {
-    if (P.natural_scroll) {
-        y = -y;
-        x = -x;
-    }
+static void scroll(float y, float x, int mods) {  // positive: down and to the right
+    TRACE("scroll %.3f %.3f %d\n", y, x, mods);
     struct surf *s = surf_at(D.mx, D.my);
     int e;
     struct window *w = (s && s->z > Z_WINDOWS) || D.locked ? NULL : win_at(D.mx, D.my, &e);
     if (w && w->cl) {
-        struct msg m = { .type = S_WHEEL, .win = w->id, .c = D.mods, .x = -x, .y = -y };
+        struct msg m = { .type = S_WHEEL, .win = w->id, .c = mods, .x = x, .y = y };
         client_send(w->cl, &m, NULL, 0, -1);
-    } else if (s) surf_send(s, S_WHEEL, 0, 0, 0, -y);
+    } else if (s && y && mods == D.mods) surf_send(s, S_WHEEL, 0, 0, 0, y);
+}
+
+static void wheel(float y, float x) {  // of a mouse: positive is up and to the right
+    if (P.natural_scroll) scroll(y, -x, D.mods);
+    else scroll(-y, x, D.mods);
+}
+
+// ---- what touch.c makes of fingers --------------------------------------------------------------
+void pad_move(float dx, float dy) {
+    static float ax, ay;
+    ax += dx * D.s;
+    ay += dy * D.s;
+    int x = (int)ax, y = (int)ay;
+    ax -= x;
+    ay -= y;
+    if (!x && !y) return;
+    D.mx = CLAMP(D.mx + x, 0, D.w - 1);
+    D.my = CLAMP(D.my + y, 0, D.h - 1);
+    pointer_moved();
+}
+
+void pad_press(int b, bool down, bool single) {
+    if (single) last = 0;
+    press(P.left_handed && b < 3 ? 3 - b : b, down);
+}
+
+void pad_wheel(float y, float x,
+    bool zoom) {  // how the fingers move; the page follows them unless somebody wants it the other way
+    if (zoom) scroll(-y, 0, D.mods | M_CTRL);
+    else if (P.touch_natural) scroll(-y, -x, D.mods);
+    else scroll(y, x, D.mods);
 }
 
 // ---- keyboard -----------------------------------------------------------------------------------
@@ -1820,6 +1963,22 @@ static void leds(void) {
         struct vx_input e = { .type = VX_LED, .value = (D.mods & M_NUM ? 1 : 0) | (D.mods & M_CAPS ? 2 : 0) };
         write(in_fd, &e, sizeof(e));
     }
+}
+
+void media_send(struct client *c, int what, int value) {
+    struct msg m = { .type = S_MEDIA, .a = what, .b = value };
+    client_send(c, &m, NULL, 0, -1);
+}
+
+void desk_paste(void) {
+    if (!D.focus || D.focus->closing || D.locked) return;
+    send_clip(D.focus->cl);
+    struct msg m = { .type = S_KEY,
+        .win = D.focus->id,
+        .a = 47,
+        .b = M_CTRL | (strcmp(D.focus->app, "terminal") ? 0 : M_SHIFT),
+        .c = 'v' };
+    client_send(D.focus->cl, &m, NULL, 0, -1);
 }
 
 void key_to(struct window *w, int code) {
@@ -1848,7 +2007,7 @@ static void key_press(int code, bool repeat) {
     u32 c = cmd ? keymap_shortcut(code, D.mods) : 0;
     if (code == 28 || code == 96 || code == 14 || code == 15 || code == 1) c = 0;
     if (!D.locked && !repeat && shell_key(code, D.mods & 15, c, true)) return;
-    if (D.locked && (code == 113 || code == 114 || code == 115)) {
+    if (D.locked && (code == 113 || code == 114 || code == 115 || code == 224 || code == 225)) {
         shell_key(code, 0, 0, true);
         return;
     }
@@ -1865,6 +2024,10 @@ static void key_press(int code, bool repeat) {
 
 static void key_event(int code, int val) {
     if (val == 2 || code > 255) return;
+    if (D.focus && D.focus->held && !D.locked && !key_surf()) {  // games
+        struct msg m = { .type = S_HELD, .win = D.focus->id, .a = code, .b = val };
+        client_send(D.focus->cl, &m, NULL, 0, -1);
+    }
     int m = code == 42 || code == 54 ? M_SHIFT
         : code == 29 || code == 97   ? M_CTRL
         : code == 56                 ? M_ALT
@@ -1890,11 +2053,15 @@ static void key_event(int code, int val) {
         return;
     }
     if (gr) return;
-    if (val) super_alone = false;
+    if (val) {
+        super_alone = false;
+        touch_typing();
+    }
     if (code == 58 || code == 69) {
         if (val) {
             D.mods ^= code == 58 ? M_CAPS : M_NUM;
             leds();
+            parts_touch();
         }
         return;
     }
@@ -1921,6 +2088,11 @@ static void input_read(void) {
                 damage_all();
                 present((struct box){ 0, 0, D.w, D.h });
             }
+            if (e[i].type == VX_TOUCH || e[i].type == VX_TOUCH_END) {
+                touch_event(&e[i]);
+                continue;
+            }
+            touch_stop();
             if (e[i].type == VX_REL && e[i].code < 2) {
                 float d = e[i].value, a = fabsf(d),
                       k = P.mouse_speed * D.s * (a > 4 ? 1 + MIN((a - 4) * 0.045f, 1.2f) : 1);
@@ -1984,23 +2156,29 @@ static void set_screen(void) {
     }
 }
 
-static void night_update(void) {
+void light_update(void) {
     bool on = P.night == 1;
     if (P.night == 2) {
         time_t t = time(NULL);
         int h = localtime(&t)->tm_hour;
         on = h >= 20 || h < 7;
     }
-    float w = clampf(P.night_warm, 0, 1);
-    static float was = -1;
-    float now = on ? w : 0;
-    if (now == was) return;
-    was = now;
-    night_on = on;
+    float w = on ? clampf(P.night_warm, 0, 1) : 0, k = 256 * CLAMP(P.bright, 20, 100) / 100.0f;
+    static float was = -1, was_k = -1;
+    if (w == was && k == was_k) return;
+    was = w;
+    was_k = k;
+    night_on = w > 0 || k < 256;
     night_k = _mm_set_epi16(
-        256, 256, 256 * (1 - 0.28f * w), 256 * (1 - 0.68f * w), 256, 256, 256 * (1 - 0.28f * w), 256 * (1 - 0.68f * w));
+        256, k, k * (1 - 0.28f * w), k * (1 - 0.68f * w), 256, k, k * (1 - 0.28f * w), k * (1 - 0.68f * w));
     night_k = _mm_shufflelo_epi16(_mm_shufflehi_epi16(night_k, _MM_SHUFFLE(3, 2, 1, 0)), _MM_SHUFFLE(3, 2, 1, 0));
     damage_all();
+}
+
+void light_save(void) {
+    prefs_write();
+    struct msg t = { .type = S_THEME };
+    for (struct client *c = D.clients; c; c = c->next) client_send(c, &t, NULL, 0, -1);
 }
 
 static void set_mode(void) {  // the resolution from the settings, where the display can change it
@@ -2022,7 +2200,7 @@ static void apply_settings(void) {
     set_screen();
     keymap_set(P.keymap);
     wall_start();
-    night_update();
+    light_update();
     shell_layout();
     struct box k = shell_work();
     bool changed = memcmp(&k, &D.work, sizeof(k)) || w != D.w || h != D.h || s != D.s;
@@ -2180,6 +2358,7 @@ static void write_list(
     FILE *o = fopen(file, "w");
     char part[1100], l[4096], *e;
     snprintf(part, sizeof(part), "%s.part", file);
+    fprintf(o, "%d\t%d\t0\t0\tpointer\tworkspace %d\n", D.mx, D.my, D.ws + 1);
     for (int i = 0; i < D.nwin; i++) {
         struct window *w = D.win[i];
         fprintf(o, "%d\t%d\t%d\t%d\twindow\t%s “%s” workspace %d%s%s%s%s%s\n", w->x, w->y, w->w, w->h, w->app, w->title,
@@ -2210,7 +2389,7 @@ static bool script_step(void) {
     if (!*script) return false;
     char c[1024], a[1024];
     int n = strcspn(script, ";\n"), x, y, x1, y1;
-    float f;
+    float f, g;
     snprintf(c, sizeof(c), "%.*s", n, script);
     script += n;
     script_t = D.t + 0.03;
@@ -2282,7 +2461,24 @@ static bool script_step(void) {
         } else if (key_parse(a, &k, &m, &ch)) script_key(k, m);
     } else if (sscanf(c, "hold %1000s", a) == 1 || sscanf(c, "release %1000s", a) == 1)
         key_event(!strcmp(a, "alt") ? 56 : !strcmp(a, "super") ? 125 : 29, *c == 'h');
-    else if (!strcmp(c, "quit")) exit(0);
+    else if (!strncmp(
+                 c, "pad", 3)) {  // fingers on a pad of 110 x 60 mm, then the script waits 8 ms: pad X,Y [X,Y…] [press]
+        struct vx_input ev = { .type = VX_TOUCH };
+        const char *q = c + 3;
+        static double pad_t;
+        pad_t = MAX(pad_t + 0.008, D.t - 0.02);
+        ev.time_ns = pad_t * 1e9;
+        for (int id = 0, len; sscanf(q, " %f,%f%n", &f, &g, &len) == 2; q += len, id++) {
+            ev.code = id;
+            ev.value = (u32)(f / 110 * 65535) | (u32)(g / 60 * 65535) << 16;
+            touch_event(&ev);
+        }
+        ev = (struct vx_input){
+            .type = VX_TOUCH_END, .time_ns = ev.time_ns, .code = strstr(c, "press") != NULL, .value = 1100 | 600 << 16
+        };
+        touch_event(&ev);
+        script_t = D.t + 0.006;
+    } else if (!strcmp(c, "quit")) exit(0);
     else fprintf(stderr, "script: unknown command: %s\n", c);
 #undef AT
     return true;
@@ -2297,6 +2493,8 @@ static void loop(void) {
         if (rep.code) due = min_t(due, rep.at);
         if (motion_due) due = min_t(due, motion_t + 0.007);
         if (script) due = min_t(due, script_t);
+        due = min_t(due, touch_due());
+        if (clip.until) due = min_t(due, clip.until);
         bool draw = ndmg || moving;
         for (int i = 0; i < D.nsurf; i++) {
             struct surf *s = D.surf[i];
@@ -2327,9 +2525,14 @@ static void loop(void) {
             p[n++] = (struct pollfd){ c->fd, POLLIN | (c->out ? POLLOUT : 0), 0 };
         }
         double left = due - now_s();
+#ifndef VX_HOST
+        if (left > 0.2) malloc_trim(16384);  // nothing to do for a while
+#endif
         poll(p, n, left <= 0 ? 0 : (int)ceil(MIN(left, 60) * 1000));
         D.t = now_s();
         if (p[0].revents) input_read();
+        touch_tick();
+        if (clip.until && D.t >= clip.until) clipboard_set("", 0);
         if (rep.code && D.t >= rep.at) {
             rep.at = MAX(rep.at + 1.0 / MAX(P.repeat_rate, 1), D.t);
             key_press(rep.code, true);
@@ -2358,7 +2561,7 @@ static void loop(void) {
         }
         if (motion_due && D.t - motion_t >= 0.007) send_motion();
         if (D.t >= D.tick) {
-            night_update();
+            light_update();
             D.tick = D.t + 60;
             double next = shell_tick(D.t);
             D.tick = min_t(D.tick, next);
@@ -2439,6 +2642,7 @@ int main(int argc, char **argv) {
     D.live = !access("/run/live", F_OK);
     D.t = D.last_input = now_s();
     D.mods = M_NUM;
+    touch_init();
     prefs_saved = own_save;
     theme_update();
     set_screen();

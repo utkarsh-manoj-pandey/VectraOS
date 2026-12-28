@@ -1,0 +1,269 @@
+# Text
+@cat
+Prints files one after the other.
+-n with line numbers
+-b with numbers, empty lines have none
+-s many empty lines become one
+-E a $ at the end of each line
+-T tabs as ^I
+-v other invisible signs as ^X
+-e the same as -vE
+-t the same as -vT
+-A shows everything that is invisible
+$ cat Documents/letter.txt
+$ cat -A Documents/letter.txt :: are there tabs or strange line ends?
+~ less head tac
+@less
+Shows a long text page by page. Space goes on, b back, / searches, n finds the next one, g and G go to the start and the end, q ends.
+$! less Documents/letter.txt
+$! dmesg | less :: also the output of another command
+~ more cat
+@more
+The same as less.
+$! more Documents/letter.txt
+~ less
+@head
+Prints the first ten lines.
+-n so many lines; -n -5 all but the last five
+-c so many bytes
+$ head -n 3 Documents/letter.txt
+~ tail
+@tail
+Prints the last ten lines.
+-n so many lines; -n +5 everything from line 5 on
+-c so many bytes
+-f goes on when the file grows, until Ctrl+C
+$ tail -n 3 Documents/letter.txt
+$! tail -f /var/log/messages :: watch a log
+~ head
+@grep
+Prints the lines that contain a pattern.
+-i capitals or not
+-v the lines that do NOT contain it
+-n with line numbers
+-c only how many
+-l only the names of files that contain it
+-L only the names of files that do not
+-r a folder with everything in it
+-R the same as -r
+-w only whole words
+-x only whole lines
+-o only the part that fits
+-q says nothing, only the exit status counts
+-s no messages about files that cannot be read
+-h without the names of files
+-H always with the names of files
+-E extended patterns: + ? | ( ) without backslashes
+-F plain text, no sign is special
+-e a pattern; several are possible
+-A so many lines after it as well
+-B so many lines before it
+-C so many lines around it
+--include with -r: only files with such a name
+$ grep -rn "garden" Documents :: where did I write about the garden?
+$ grep -i -c the Documents/letter.txt :: in how many lines is "the"
+$ ps aux | grep -v root :: programs that do not belong to root
+$ grep -rE --include "*.txt" "[0-9]+" Documents :: numbers in text files
+~ find sed awk
+@egrep
+The same as grep -E.
+$ egrep "one|two" Documents/words.txt
+~ grep
+@fgrep
+The same as grep -F: the pattern is plain text.
+$ echo "1.5 * 2" | fgrep "1.5 *"
+~ grep
+@sed
+Changes text line by line, by commands like s/old/new/. The file itself stays as it is, unless you use -i.
+-n prints only what a p asks for
+-i changes the file itself; -i.bak keeps the old one as FILE.bak
+-e a command; several are possible
+-f the commands are in a file
+-E extended patterns: + ? | ( ) without backslashes
+-s every file on its own, line numbers begin again
+-z lines end with a zero instead of a new line
+$ sed 's/red/blue/g' Documents/words.txt :: replace everywhere
+$ sed -n '2,4p' Documents/letter.txt :: lines 2 to 4
+$ sed -i.bak 's/  */ /g' Documents/letter.txt :: in the file itself, with a safety copy
+$ sed '/^$/d' Documents/letter.txt :: without empty lines
+~ awk tr
+@awk
+Takes lines apart into fields $1, $2, … and calculates with them.
+-F what separates the fields, for example -F,
+-v sets a variable first
+* NR the number of the line, NF how many fields it has
+* BEGIN { } happens before the first line, END { } after the last
+* /pattern/ { } only for lines that fit
+$ awk '{ sum += $2 } END { print sum }' Documents/numbers.txt :: adds the second column
+$ awk -F: '{ print $1 }' /etc/passwd :: the names of all users
+$ awk 'NR > 1 && $2 > 10' Documents/numbers.txt :: lines whose second number is above 10
+~ sed cut
+@cut
+Takes columns out of lines.
+-f these fields, for example -f 1,3-5
+-c these letters
+-d what separates the fields (a tab, unless you say so)
+-s leaves out lines without fields
+$ cut -d: -f1,7 /etc/passwd :: users and their shells
+$ date | cut -c1-3 :: the day of the week
+~ awk paste
+@paste
+Puts files next to each other, line by line.
+-d what stands between them
+-s all lines of a file in one line
+$ seq 5 | paste -s -d+ :: prints 1+2+3+4+5
+~ cut column
+@sort
+Sorts lines.
+-n by numbers
+-h by sizes like 2K and 1G
+-V by versions: 1.9 before 1.10
+-r the other way round
+-u each line only once
+-k by this field, for example -k2 or -k2n
+-t what separates the fields
+-f capitals do not matter
+-b spaces at the start do not matter
+-s lines that are equal keep their order
+-o writes to this file, which may be the source itself
+-z lines end with a zero
+$ sort -u Documents/words.txt
+$ sort -t: -k3n /etc/passwd :: users by their number
+$ du -s * | sort -rn | head -n 3 :: the three largest
+~ uniq shuf
+@uniq
+Drops lines that are the same as the one before. That is why it mostly comes after sort.
+-c how often each line was there
+-d only lines that were there more than once
+-D the same, but all of them instead of one of each
+-u only lines that were there once
+-i capitals do not matter
+-f leaves out so many fields when it compares
+-s leaves out so many letters
+-w compares only so many letters
+$ sort Documents/words.txt | uniq -c | sort -rn :: which word is there most often
+~ sort
+@wc
+Counts lines, words and bytes.
+-l only lines
+-w only words
+-c only bytes
+-m letters (some take more than one byte)
+-L how long the longest line is
+$ wc -w Documents/letter.txt :: how many words
+$ ls | wc -l :: how many files are here
+~ nl
+@tr
+Replaces letters by others, one for one.
+-d removes them
+-s many of the same become one
+-c all letters that are NOT in the set
+$ echo hello | tr a-z A-Z :: capitals
+$ tr -d '\r' < Documents/letter.txt > unix.txt :: line ends of Windows away
+$ tr -cs A-Za-z '\n' < Documents/letter.txt | sort | uniq -c :: all words with their number
+~ sed
+@tac
+Prints a file from the last line to the first.
+$ tac Documents/words.txt
+~ rev cat
+@rev
+Turns every line round, letter by letter.
+$ echo straw | rev
+~ tac
+@nl
+Numbers lines.
+-b which lines: a all, t those with text, n none
+-w so many places for the number
+-s what stands after the number
+$ nl Documents/letter.txt
+~ cat wc
+@fold
+Breaks long lines.
+-w so wide (80, unless you say so)
+-s only between words
+$ fold -s -w 40 Documents/letter.txt
+~ column
+@column
+Makes neat columns.
+-t a table: the columns are as wide as they need to be
+-s what separates the fields
+$ column -t -s: /etc/passwd
+~ paste
+@comm
+Compares two sorted files: lines only in the first, only in the second, in both.
+-1 without the first column
+-2 without the second column
+-3 without the third column
+$ sort Documents/old.txt > a && sort Documents/new.txt > b && comm -12 a b :: lines that are in both
+~ diff sort
+@expand
+Turns tabs into spaces.
+-t so many places for a tab
+$ expand -t 4 Documents/numbers.txt
+~ unexpand
+@unexpand
+Turns spaces at the start of lines into tabs.
+-t so many places for a tab
+$ unexpand -t 4 Documents/letter.txt
+~ expand
+@shuf
+Brings lines into any order.
+-n only so many
+-e the words of the command instead of a file
+-i numbers from LOW to HIGH
+$ shuf -i 1-49 -n 6 | sort -n :: six numbers for the lottery
+$ shuf -n 1 -e tea coffee water :: let the computer decide
+~ sort
+@strings
+Prints texts that are inside a program or another file that is not a text.
+-n only texts with at least so many letters
+$ strings -n 8 /bin/sh | head -n 5
+~ file hexdump
+@edit
+A text editor in the terminal. The line at the bottom shows the keys: Ctrl+S saves, Ctrl+F finds, Ctrl+Z undoes, Ctrl+Q ends.
+* +LINE begins at this line
+$! edit Documents/letter.txt
+$! edit +12 Documents/backup.sh
+~ nano vi editor notepad
+@nano
+Another name for edit.
+$! nano Documents/letter.txt
+~ edit
+@vi
+Another name for edit. The keys are those of edit, not those of the old vi.
+$! vi Documents/letter.txt
+~ edit
+@hexdump
+Shows the bytes of a file as numbers.
+-C with the letters next to them
+-n only so many bytes
+-s leaves out so many bytes at the start
+$ hexdump -C -n 64 Pictures/sun.png
+~ xxd od
+@xxd
+Shows bytes as numbers with the letters next to them.
+-p only the numbers
+$ echo hello | xxd
+~ hexdump
+@od
+Shows bytes in many ways.
+-A how places are written: o x d, or n for none
+-t the form: x1 bytes in hexadecimal, c letters, d4 numbers …
+-N only so many bytes
+-j leaves out so many bytes
+-v repeated lines too
+$ od -A d -t x1 -N 16 Pictures/sun.png
+~ hexdump
+@tee
+Writes what comes in to a file AND to the screen.
+-a adds to the file instead of replacing it
+$ ls -l | tee list.txt
+$! echo "10.0.0.5 nas" | sudo tee -a /etc/hosts :: write to a file of the system
+~ cat
+@base64
+Turns any data into letters that survive in a mail, and back.
+-d back
+-w lines of this length, 0 one long line
+$ echo secret | base64
+$ echo c2VjcmV0Cg== | base64 -d
+~ xxd

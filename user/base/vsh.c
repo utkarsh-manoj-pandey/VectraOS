@@ -1145,6 +1145,8 @@ static long arith_eval(const char *s) {
     return v;
 }
 
+static unsigned nsubst;  // how many substitutions have run
+
 static char *capture(const char *cmd) {  // $(command)
     int p[2];
     if (pipe(p)) return "";
@@ -1178,6 +1180,7 @@ static char *capture(const char *cmd) {  // $(command)
     int st;
     while (waitpid(c, &st, 0) < 0 && errno == EINTR);
     status = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+    nsubst++;
     size_t k = 0;
     for (size_t i = 0; i < n; i++)
         if (b[i]) b[k++] = b[i];
@@ -2187,8 +2190,7 @@ static int assign(struct word *a, int export) {
 }
 
 static int run_simple(struct node *n, int in_child) {
-    int before = status;
-    if (!n->words) status = 0;
+    unsigned subs = nsubst;
     struct args a = expand_words(n->words);
     int from = nsaves, r;
     if (!a.n) {
@@ -2196,11 +2198,11 @@ static int run_simple(struct node *n, int in_child) {
             undo_redirs(from);
             return 1;
         }
-        r = assign(n->assigns, 0) ? 1 : status;
+        // $? on the right side still means the command before this one
+        r = assign(n->assigns, 0) ? 1 : nsubst != subs ? status : 0;
         undo_redirs(from);
         return r;
     }
-    status = before;
     if (opt_x) {
         fputs("+", stderr);
         for (int i = 0; i < a.n; i++) fprintf(stderr, " %s", a.v[i]);
@@ -4383,7 +4385,13 @@ int main(int argc, char **argv) {
     char *av[] = { "alias", "ls=ls --color", "ll=ls -l --color", "la=ls -la --color", "..=cd ..", "grep=grep --color",
         NULL };
     b_alias(6, av);
-    const char *h = vget("HOME");
+    const char *h = vget("HOME"), *pa = vget("PATH");
+    snprintf(b, sizeof(b), "%s/bin", h ? h : "");
+    if (h && *h && pa && !strstr(pa, b) && !access(b, X_OK)) {  // programs of the user
+        char *both = al(strlen(pa) + strlen(b) + 2);
+        sprintf(both, "%s:%s", pa, b);
+        vset("PATH", both, 1);
+    }
     snprintf(b, sizeof(b), "%s/.vshrc", h ? h : "");
     if (!access(b, R_OK)) run_file(b);
     char *buf = NULL;

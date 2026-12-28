@@ -31,6 +31,9 @@ def main():
     ap.add_argument("--pack", action="append", default=[])
     ap.add_argument("--label", default="VECTRAOS")
     a = ap.parse_args()
+    new = (
+        a.out + ".new"
+    )  # never written in place: push_to_github.py gives the image of a release a second name in dist/
     with tempfile.TemporaryDirectory(dir=ROOT / "build") as t:
         t = pathlib.Path(t)
         (t / "boot").mkdir()
@@ -92,7 +95,7 @@ def main():
                 "--protective-msdos-label",
                 str(t),
                 "-o",
-                a.out,
+                new,
             ],
             env=host.env(),
             capture_output=True,
@@ -100,9 +103,10 @@ def main():
         )
         if r.returncode:
             sys.exit(r.stderr)
-    r = subprocess.run([limine_tool(), "bios-install", a.out], capture_output=True, text=True)
+    r = subprocess.run([limine_tool(), "bios-install", new], capture_output=True, text=True)
     if r.returncode:
         sys.exit(r.stdout + r.stderr)
+    os.replace(new, a.out)
     print(f"{a.out}: {os.path.getsize(a.out) / 2**20:.1f} MiB")
 
 

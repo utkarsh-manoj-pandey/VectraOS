@@ -401,11 +401,8 @@ static struct chart *own_chart(int i) {
     struct ws *w = own_ws(b, b->cur);
     struct chart *k = w->ch[i];
     if (k->ref > 1) {
-        struct chart *n = malloc(sizeof(*n));
-        *n = *k;
-        n->ref = 1;
         k->ref--;
-        w->ch[i] = k = n;
+        w->ch[i] = k = chart_copy(k);
     }
     return k;
 }
@@ -1116,6 +1113,72 @@ static void paste_cells(int what) {
     K.cut = false;
 }
 
+// rows of the table that are there twice: only the first one stays
+static void drop_twins(struct area g, bool head) {
+    if (g.r1 - g.r0 > 60000) g.r1 = g.r0 + 60000;
+    int n = g.r1 - g.r0 + 1, at = g.r0 + head, gone = 0;
+    if (n < 2) {
+        say("Put the cursor into a table first", true);
+        return;
+    }
+    u64 *seen = malloc(n * sizeof(*seen));
+    int k = 0;
+    begin(NULL);
+    struct ws *src = W;
+    src->ref++;
+    for (int r = g.r0 + head; r <= g.r1; r++) {
+        u64 h = 1469598103934665603ull;
+        for (int c = g.c0; c <= g.c1; c++) {
+            char s[1000];
+            struct val v;
+            color col;
+            int m = cell_text(b, b->cur, r, c, s, sizeof(s), &col, &v);
+            for (int i = 0; i < MIN(m, (int)sizeof(s) - 1); i++) h = (h ^ (u8)tolower((u8)s[i])) * 1099511628211ull;
+            h = (h ^ 31) * 1099511628211ull;
+        }
+        bool twin = false;
+        for (int i = 0; i < k && !twin; i++) twin = seen[i] == h;
+        if (twin) {
+            gone++;
+            continue;
+        }
+        seen[k++] = h;
+        if (at != r) area_paste(b, b->cur, at, g.c0, src, (struct area){ r, g.c0, r, g.c1 }, PA_ALL);
+        at++;
+    }
+    if (gone) area_clear(b, b->cur, (struct area){ g.r1 - gone + 1, g.c0, g.r1, g.c1 }, true);
+    ws_free(src);
+    free(seen);
+    say(gone ? sfmt("%d row%s that were there twice %s gone", gone, gone == 1 ? "" : "s", gone == 1 ? "is" : "are")
+             : "No row is there twice",
+        false);
+}
+
+// "a;b;c" in one cell becomes three cells side by side
+static void split_cells(char by) {
+    struct area g = area_clip(W, sel());
+    int wide = 0;
+    begin(NULL);
+    for (int r = g.r0; r <= g.r1; r++) {
+        char s[4000];
+        struct val v;
+        color col;
+        int n = cell_text(b, b->cur, r, g.c0, s, sizeof(s), &col, &v), k = 0;
+        s[CLAMP(n, 0, (int)sizeof(s) - 1)] = 0;
+        if (!strchr(s, by)) continue;
+        for (char *q = s; q && g.c0 + k < MAXCOL; k++) {
+            char *z = strchr(q, by);
+            if (z) *z++ = 0;
+            while (*q == ' ') q++;
+            cell_type(b, b->cur, r, g.c0 + k, q);
+            q = z;
+        }
+        wide = MAX(wide, k);
+    }
+    if (wide) say(sfmt("Split into %d columns", wide), false);
+    else say("This sign is not in the selected cells", true);
+}
+
 static void fill_down(bool right) {
     struct area g = area_clip(W, sel()), s = sel();
     if (!whole_c(s)) g.r1 = s.r1;
@@ -1334,7 +1397,7 @@ static void drop_chart(int i) {
     struct ws *w = own_ws(b, b->cur);
     struct chart *k = w->ch[i];
     memmove(w->ch + i, w->ch + i + 1, (--w->nch - i) * sizeof(*w->ch));
-    if (!--k->ref) free(k);
+    chart_drop(k);
     picked_chart = -1;
     side = SIDE_NONE;
 }
@@ -1992,8 +2055,9 @@ static struct office of = { .app = "sheets",
     .title = "Sheets",
     .what = "spreadsheet",
     .ext = "xlsx",
-    .reads = "xlsx xlsm ods csv tsv tab",
-    .writes = "xlsx csv tsv",
+    .reads = "xlsx xlsm xltx ods ots xls xlt csv tsv tab",
+    .writes = "xlsx ods csv tsv",
+    .kinds = "xlsx Excel workbook|ods OpenDocument table|pdf PDF document|csv Values with commas|tsv Values with tabs",
     .ntmpl = LEN(TMPL),
     .tmpl = tmpl,
     .ratio = 0.68f,
@@ -2061,48 +2125,52 @@ static const char *fmt_of(int k) {
 }
 
 static bool commit(void) { return ed_done(false); }
-static const char *SORT_MENU =
-    "sort:Sort upwards|Sort downwards|Sort by several columns…|-|filter:Filter\tCtrl+Shift+L|palette:Colours by value…|snow:Freeze up to here|-|tag:Names…";
-static const int SORT_X[] = { X_SORT_UP, X_SORT_DOWN, X_SORT, 0, X_FILTER, X_RULES, X_FREEZE, 0, X_NAMES };
+static void insert_func(const char *name) {
+    if (!commit()) return;
+    ed_start(sfmt("=%s(", name), false);
+    O->take_focus = true;
+}
 
-static void toolbar(struct ui *u, struct rect t) {
-    fill(u->c, t, T.side);
-    fill(u->c, R(t.x, t.y + t.h - 1, t.w, 1), T.line);
-    t = inset2(t, 8, 0);
+static struct wpage *page_change(void) {
+    begin(NULL);
+    return &own_ws(b, b->cur)->pg;
+}
+
+static void ribbon(struct ui *u, struct rect *r) {
+    enum { HOME, INSERT, PAGE, FORMULAS, DATA, VIEW };
+    static int tab;
+    struct ribbon rb;
+    if (!rb_begin(&rb, u, r, "Home|Insert|Page|Formulas|Data|View", &tab)) return;
     struct xf q = now_xf(), x = q;
     color c;
-    struct rect right = cut_right(&t, MIN(t.w, 134));
-    float w = t.w;
-    static char it[1500];
-    int n = 0;
-    if (w > 760) {
-        *it = 0;
-        for (int i = 0; i < b->nfont; i++) n += snprintf(it + n, sizeof(it) - n, "%s%.40s", i ? "|" : "", b->font[i]);
-        static const char *const MOREF[] = { "Liberation Serif", "JetBrains Mono" };
-        int k = b->nfont;
-        const char *add[2];
-        for (int i = 0; i < 2; i++) {
-            bool have = false;
-            for (int j = 0; j < b->nfont; j++) have |= !strcmp(b->font[j], MOREF[i]);
-            if (!have && k < 16) {
-                n += snprintf(it + n, sizeof(it) - n, "|%s", MOREF[i]);
-                add[k++ - b->nfont] = MOREF[i];
-            }
+    int m;
+    switch (tab) {
+    case HOME: {
+        if (rb_big(&rb, "paste", "Paste", "Paste (Ctrl+V)", 0)) do_it(u, X_PASTE);
+        m = rb_lines(&rb, 108, "cut:Cut|copy:Copy|brush:Copy the look");
+        static bool painting;
+        if (m == 0) do_it(u, X_CUT);
+        else if (m == 1) do_it(u, X_COPY);
+        else if (m == 2) {
+            do_it(u, X_COPY);
+            painting = true;
+            say("Now choose the cells that shall look the same, and press “Paste the look”.", false);
         }
-        static int f;
-        f = q.font;
-        struct rect r = center(cut_left(&t, 118), 112, 29);
-        if (dropdown(u, r, it, &f) && commit()) {
-            x.font = f < b->nfont ? f : bk_font(b, add[f - b->nfont]);
+        m = rb_lines(&rb, 124,
+            painting && K.w ? "paste:Paste the look|hash:Paste the values|swap:Paste turned"
+                : K.w       ? "paste:Paste the look|hash:Paste the values|swap:Paste turned"
+                            : "paste:!Paste the look|hash:!Paste the values|swap:!Paste turned");
+        if (m >= 0) do_it(u, (int[]){ X_LOOK, X_VALUES, X_TURN }[m]);
+        rb_name(&rb, "Clipboard");
+        struct rect g = rb_space(&rb, 252), r1 = cut_top(&g, 29), r2 = g;
+        const char *f = fnt_menu(u, center(cut_left(&r1, 128), 124, 27), b->font, b->nfont, q.font);
+        if (f && commit()) {
+            x.font = bk_font(b, f);
             look(XF_FONT, x, 0);
         }
-        tooltip(u, r, "Font");
-    }
-    if (w > 640) {
         static char sz[200];
         static const int Z[] = { 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72 };
-        int half[16], k = 0, at = -1;
-        n = 0;
+        int half[16], k = 0, at = -1, n = 0;
         for (int i = 0; i < LEN(Z); i++) {
             if (at < 0 && q.size <= Z[i] * 2) {
                 if (q.size < Z[i] * 2) {
@@ -2116,14 +2184,78 @@ static void toolbar(struct ui *u, struct rect t) {
         }
         static int s;
         s = MAX(at, 0);
-        struct rect r = center(cut_left(&t, 64), 60, 29);
-        if (dropdown(u, r, sz, &s) && commit()) {
+        struct rect zr = center(cut_left(&r1, 62), 58, 27);
+        if (dropdown(u, zr, sz, &s) && commit()) {
             x.size = half[s];
             look(XF_SIZE, x, 0);
         }
-        tooltip(u, r, "Size");
-    }
-    if (w > 130) {
+        tooltip(u, zr, "Size");
+        for (int up = 1; up >= 0; up--) {
+            struct rect a = center(cut_left(&r1, 30), 28, 27);
+            bool did = button(u, a, " ", B_GHOST);
+            text(u->c, F_MED, up ? T.fs + 3 : T.fs - 0.5f, a.x + 6, a.y + (up ? 4 : 7), "A", T.text);
+            icon(u->c, up ? "chevron-up" : "chevron-down", R(a.x + 17, a.y + 4, 9, 9), T.accent);
+            tooltip(u, a, up ? "Larger letters" : "Smaller letters");
+            if (did && commit()) {
+                x = q;
+                x.size = CLAMP(q.size + (up ? 2 : -2), 8, 400);
+                look(XF_SIZE, x, 0);
+            }
+        }
+        if (tool(u, &r2, "bold", "Bold (Ctrl+B)", q.fl & C_BOLD)) do_it(u, X_BOLD);
+        if (tool(u, &r2, "italic", "Italic (Ctrl+I)", q.fl & C_ITALIC)) do_it(u, X_ITALIC);
+        if (tool(u, &r2, "underline", "Underline (Ctrl+U)", q.fl & C_UNDER)) do_it(u, X_UNDER);
+        if (tool(u, &r2, "strike", "Strikethrough", q.fl & C_STRIKE)) do_it(u, X_STRIKE);
+        static int kind = 1;
+        static char bo[300];
+        if (tool(u, &r2, "borders", "Lines", false)) menu_open(u, "lines");
+        snprintf(bo, sizeof(bo),
+            "All lines|Around|Only inside|-|Above|Below|Left|Right|Double below|-|eraser:No lines|-|%sThin|%sThick|%sDashed",
+            kind == 1 ? "*" : "", kind == 2 ? "*" : "", kind == 3 ? "*" : "");
+        m = menu(u, "lines", bo);
+        static const int BO[] = { BO_ALL, BO_OUTER, BO_INNER, -1, BO_TOP, BO_BOTTOM, BO_LEFT, BO_RIGHT, BO_BOTTOM2, -1,
+            BO_NONE };
+        if (m >= 12) {
+            kind = m - 11;
+            menu_open(u, "lines");
+        } else if (m >= 0 && BO[m] >= 0 && commit()) {
+            x = q;
+            x.bc = 0;
+            memset(x.b, kind, 4);
+            look(XF_BORDER, x, BO[m]);
+        }
+        if (color_tool(u, &r2, "bucket", "Colour of the cell", "paper", q.bg, "None", &c) && commit()) {
+            x = q;
+            x.bg = c;
+            look(XF_BG, x, 0);
+        }
+        if (color_tool(u, &r2, "text-cursor", "Text colour", "ink", q.col, "Automatic", &c) && commit()) {
+            x = q;
+            x.col = c;
+            look(XF_COL, x, 0);
+        }
+        rb_name(&rb, "Font");
+        g = rb_space(&rb, 126), r1 = cut_top(&g, 29), r2 = g;
+        static const char *const HI[] = { "", "align-left", "align-center", "align-right" },
+                                 *const HT[] = { "", "Left (Ctrl+L)", "Centre (Ctrl+E)", "Right (Ctrl+R)" },
+                                 *const VI[] = { "align-top", "align-middle", "align-bottom" },
+                                 *const VT[] = { "At the top of the cell", "Half way up", "At the bottom" };
+        for (int i = 0; i < 3; i++)
+            if (tool(u, &r1, VI[i], VT[i], q.valign == 2 - i) && commit()) {
+                x = q;
+                x.valign = 2 - i;
+                look(XF_VALIGN, x, 0);
+            }
+        if (tool(u, &r1, "wrap", "Break long texts", q.wrap)) do_it(u, X_WRAP);
+        for (int i = 1; i < 4; i++)
+            if (tool(u, &r2, HI[i], HT[i], q.align == i) && commit()) {
+                x = q;
+                x.align = q.align == i ? 0 : i;
+                look(XF_ALIGN, x, 0);
+            }
+        if (tool(u, &r2, "merge", "Join or split cells", join_at(W, W->cr, W->cc) != NULL)) do_it(u, X_JOIN);
+        rb_name(&rb, "Alignment");
+        g = rb_space(&rb, 158), r1 = cut_top(&g, 29), r2 = g;
         static char fm[400];
         char a[40];
         struct val v = { .t = V_NUM };
@@ -2132,100 +2264,179 @@ static void toolbar(struct ui *u, struct rect t) {
         snprintf(fm, sizeof(fm),
             "General|Number\t1,234.50|Currency\t%s|Percent\t12.5%%|Date\t%s|Long date\t24 December 2026|Time\t14:30|Date and time|Duration\t26:30|Scientific\t1.23E+03|Fraction\t1 1/2|Text|-|More formats…",
             a, month_first ? "12/24/2026" : "24/12/2026");
-        static int k;
-        k = fmt_kind(b->fmt[q.fmt]);
-        struct rect r = center(cut_left(&t, 118), 112, 29);
-        if (dropdown(u, r, fm, &k) && commit()) {
-            if (k == NF_MORE) do_it(u, X_FORMAT);
-            else if (k != NF_SEP) set_fmt(fmt_of(k));
+        static int nf;
+        nf = fmt_kind(b->fmt[q.fmt]);
+        struct rect nr = center(r1, 154, 27);
+        if (dropdown(u, nr, fm, &nf) && commit()) {
+            if (nf == NF_MORE) do_it(u, X_FORMAT);
+            else if (nf != NF_SEP) set_fmt(fmt_of(nf));
         }
-        tooltip(u, r, "What the value is shown as");
+        tooltip(u, nr, "What the value is shown as");
+        struct rect mo = center(cut_left(&r2, 31), 29, 29);
+        if (button(u, mo, money, B_GHOST | B_SMALL) && commit()) set_fmt(money_fmt());
+        tooltip(u, mo, "Money");
+        if (tool(u, &r2, "percent", "Per cent", false) && commit()) set_fmt("0%");
+        struct rect th = center(cut_left(&r2, 31), 29, 29);
+        bool sep = button(u, th, " ", B_GHOST);
+        text_in(u->c, th, A_CENTER, F_MED, T.fs - 2, "1,00", T.text);
+        if (sep && commit()) set_fmt("#,##0.00");
+        tooltip(u, th, "With separators for the thousands");
+        if (tool(u, &r2, "decimal-less", "Fewer decimals", false) && commit()) decimals(-1);
+        if (tool(u, &r2, "decimal-more", "More decimals", false) && commit()) decimals(1);
+        rb_name(&rb, "Number");
+        if (rb_big(&rb, "palette", "Colours\nby value", "Bars, scales and rules that colour the cells",
+                side == SIDE_RULES ? B_ON : 0))
+            do_it(u, X_RULES);
+        rb_name(&rb, "Look");
+        m = rb_lines(&rb, 144, "plus:Insert rows|trash:Delete rows|ruler:Height of the row…");
+        if (m >= 0) do_it(u, (int[]){ X_ROWS_IN, X_ROWS_OUT, X_HEIGHT }[m]);
+        m = rb_lines(&rb, 164, "plus:Insert columns|trash:Delete columns|ruler:Width of the column…");
+        if (m >= 0) do_it(u, (int[]){ X_COLS_IN, X_COLS_OUT, X_WIDTH }[m]);
+        rb_name(&rb, "Cells");
+        if (rb_big(&rb, "sigma", "Sum", "Adds up the numbers (Alt+=)", 0)) do_it(u, X_SUM);
+        m = rb_lines(&rb, 112,
+            finding            ? "sort:Sort upwards|filter:Filter|search:*Find"
+                : W->filtering ? "sort:Sort upwards|filter:*Filter|search:Find"
+                               : "sort:Sort upwards|filter:Filter|search:Find");
+        if (m == 0) do_it(u, X_SORT_UP);
+        else if (m == 1) do_it(u, X_FILTER);
+        else if (m == 2 && finding) finding = false, O->take_focus = true;
+        else if (m == 2) do_it(u, X_FIND);
+        rb_name(&rb, "Edit");
+        break;
     }
-    if (w > 480) {
-        if (tool(u, &t, "decimal-less", "Fewer decimals", false) && commit()) decimals(-1);
-        if (tool(u, &t, "decimal-more", "More decimals", false) && commit()) decimals(1);
+    case INSERT:
+        if (rb_big(&rb, "chart", "Chart", "From the selected cells", side == SIDE_CHART ? B_ON : 0)) do_it(u, X_CHART);
+        rb_name(&rb, "Charts");
+        if (rb_big(&rb, "sigma", "Function", "All functions with their explanation", 0)) do_it(u, X_FUNC);
+        if (rb_big(&rb, "tag", "Name", "A name for the selected cells, to use in formulas", 0)) do_it(u, X_NAMES);
+        rb_name(&rb, "Formulas");
+        if (rb_big(&rb, "calendar", "Date", "Today", 0)) do_it(u, X_DATE);
+        if (rb_big(&rb, "clock", "Time", "Now", 0)) do_it(u, X_TIME);
+        rb_name(&rb, "Now");
+        if (rb_big(&rb, "align-justify", "Rows", "As many rows as are selected", 0)) do_it(u, X_ROWS_IN);
+        if (rb_big(&rb, "columns", "Columns", "As many columns as are selected", 0)) do_it(u, X_COLS_IN);
+        if (rb_big(&rb, "file-plus", "Table", "One more table in this file", 0)) do_it(u, X_TAB_NEW);
+        rb_name(&rb, "Room");
+        break;
+    case PAGE: {
+        const struct wpage *g = &W->pg;
+        static char it[300];
+        if (rb_big(&rb, "file", "Paper", "Size of the paper", 0)) menu_open(u, "paper");
+        int n = 0;
+        for (int i = 0; i < 5; i++)
+            n += snprintf(it + n, sizeof(it) - n, "%s%s%s", i ? "|" : "", g->paper == i ? "*" : "", PAPERS[i].name);
+        m = menu(u, "paper", it);
+        if (m >= 0) page_change()->paper = m;
+        if (rb_big(&rb, g->turn == 2 ? "display" : "phone", "Direction", "Upright or sideways", 0))
+            menu_open(u, "turn");
+        m = menu(u, "turn",
+            g->turn == 1       ? "What suits|*Upright|Sideways"
+                : g->turn == 2 ? "What suits|Upright|*Sideways"
+                               : "*What suits|Upright|Sideways");
+        if (m >= 0) page_change()->turn = m;
+        if (rb_big(&rb, "maximize", "Margins", "The empty space around the table", 0)) menu_open(u, "margins");
+        m = menu(u, "margins", "Normal: 1.3 cm|Narrow: 0.6 cm|Wide: 2.5 cm");
+        if (m >= 0) {
+            struct wpage *k = page_change();
+            k->ml = k->mr = k->mt = k->mb = m == 0 ? 0 : m == 1 ? 18 : 70.9f;
+        }
+        rb_name(&rb, "Page");
+        m = rb_lines(&rb, 188,
+            g->fit == 1       ? "*As wide as the page|All of it on one page|Real size"
+                : g->fit == 2 ? "As wide as the page|*All of it on one page|Real size"
+                              : "As wide as the page|All of it on one page|*Real size");
+        if (m >= 0) page_change()->fit = m == 2 ? 0 : m + 1;
+        rb_name(&rb, "Size on paper");
+        m = rb_lines(&rb, 188,
+            g->lines     ? g->mid ? "grid:*Lines between the cells|align-center:*In the middle of the page"
+                                  : "grid:*Lines between the cells|align-center:In the middle of the page"
+                : g->mid ? "grid:Lines between the cells|align-center:*In the middle of the page"
+                         : "grid:Lines between the cells|align-center:In the middle of the page");
+        if (m == 0) {
+            struct wpage *k = page_change();
+            k->lines = !k->lines;
+        } else if (m == 1) {
+            struct wpage *k = page_change();
+            k->mid = !k->mid;
+        }
+        rb_name(&rb, "On paper");
+        if (rb_big(&rb, "download", "Make\na PDF", "Ctrl+P", 0)) do_it(u, X_PDF);
+        rb_name(&rb, "Export");
+        break;
     }
-    tool_gap(u, &t);
-    if (tool(u, &t, "bold", "Bold (Ctrl+B)", q.fl & C_BOLD)) do_it(u, X_BOLD);
-    if (tool(u, &t, "italic", "Italic (Ctrl+I)", q.fl & C_ITALIC)) do_it(u, X_ITALIC);
-    if (w > 560 && tool(u, &t, "underline", "Underline (Ctrl+U)", q.fl & C_UNDER)) do_it(u, X_UNDER);
-    if (color_tool(u, &t, "text-cursor", "Text colour", "ink", q.col, "Automatic", &c) && commit()) {
-        x.col = c;
-        look(XF_COL, x, 0);
-    }
-    if (color_tool(u, &t, "bucket", "Colour of the cell", "paper", q.bg, "None", &c) && commit()) {
-        x.bg = c;
-        look(XF_BG, x, 0);
-    }
-    static int kind = 1;
-    static char bo[300];
-    if (tool(u, &t, "borders", "Lines", false)) menu_open(u, "lines");
-    snprintf(bo, sizeof(bo),
-        "All lines|Around|Only inside|-|Above|Below|Left|Right|Double below|-|eraser:No lines|-|%sThin|%sThick|%sDashed",
-        kind == 1 ? "*" : "", kind == 2 ? "*" : "", kind == 3 ? "*" : "");
-    int m = menu(u, "lines", bo);
-    static const int BO[] = { BO_ALL, BO_OUTER, BO_INNER, -1, BO_TOP, BO_BOTTOM, BO_LEFT, BO_RIGHT, BO_BOTTOM2, -1,
-        BO_NONE };
-    if (m >= 12) {
-        kind = m - 11;
-        menu_open(u, "lines");
-    } else if (m >= 0 && BO[m] >= 0 && commit()) {
-        x = q;
-        x.bc = 0;
-        memset(x.b, kind, 4);
-        look(XF_BORDER, x, BO[m]);
-    }
-    tool_gap(u, &t);
-    static const char *const HI[] = { "align-left", "align-left", "align-center", "align-right" },
-                             *const HT[] = { "", "Left (Ctrl+L)", "Centre (Ctrl+E)", "Right (Ctrl+R)" },
-                             *const VI[] = { "align-bottom", "align-middle", "align-top" };
-    if (w > 700) {
-        for (int i = 1; i < 4; i++)
-            if (tool(u, &t, HI[i], HT[i], q.align == i) && commit()) {
-                x.align = q.align == i ? 0 : i;
-                look(XF_ALIGN, x, 0);
-            }
-    } else {
-        if (tool(u, &t, HI[q.align & 3], "Alignment", false)) menu_open(u, "halign");
-        m = menu(u, "halign", "Automatic|align-left:Left|align-center:Centre|align-right:Right");
+    case FORMULAS: {
+        if (rb_big(&rb, "sigma", "Sum", "Alt+=", 0)) do_it(u, X_SUM);
+        m = rb_lines(&rb, 92, "Average|Count|Largest");
+        static const char *const FN[] = { "AVERAGE", "COUNT", "MAX" };
         if (m >= 0 && commit()) {
-            x.align = m;
-            look(XF_ALIGN, x, 0);
-        }
-    }
-    if (tool(u, &t, VI[MIN(q.valign, 2)], "Up and down in the cell", false)) menu_open(u, "valign");
-    m = menu(u, "valign", "align-bottom:Bottom|align-middle:Middle|align-top:Top");
-    if (m >= 0 && commit()) {
-        x.valign = m;
-        look(XF_VALIGN, x, 0);
-    }
-    if (tool(u, &t, "wrap", "Break long texts", q.wrap)) do_it(u, X_WRAP);
-    if (tool(u, &t, "merge", "Join or split cells", join_at(W, W->cr, W->cc) != NULL)) do_it(u, X_JOIN);
-    cut_left(&right, 10);
-    if (tool(u, &right, "sigma", "Add up and more functions (Alt+=)", false)) menu_open(u, "sigma");
-    m = menu(u, "sigma", "sigma:Sum\tAlt+=|Average|Count|Largest|Smallest|-|All functions…");
-    static const char *const FN[] = { "SUM", "AVERAGE", "COUNT", "MAX", "MIN" };
-    if (m >= 0 && m < 5 && commit()) {
-        autosum(FN[m]);
-        O->take_focus = true;
-    }
-    if (m == 6) do_it(u, X_FUNC);
-    if (tool(u, &right, "chart", "Chart from the selected cells", side == SIDE_CHART)) do_it(u, X_CHART);
-    if (tool(u, &right, "sort", "Sort, filter, freeze", W->filtering)) menu_open(u, "data");
-    static char sm[400];
-    snprintf(sm, sizeof(sm), "%s", SORT_MENU);
-    if (W->fr || W->fc) {
-        char *p = strstr(sm, "Freeze up to here");
-        if (p) { memcpy(p, "Stop freezing    ", 17); }
-    }
-    m = menu(u, "data", sm);
-    if (m >= 0 && SORT_X[m]) do_it(u, SORT_X[m]);
-    if (tool(u, &right, "search", "Find and replace (Ctrl+F)", finding)) {
-        if (finding) {
-            finding = false;
+            autosum(FN[m]);
             O->take_focus = true;
-        } else do_it(u, X_FIND);
+        }
+        rb_name(&rb, "Add up");
+        static const struct {
+            const char *name, *items, *fn[3];
+            int w;
+        } FG[] = {
+            { "Conditions", "If|If there is an error|Count if", { "IF", "IFERROR", "COUNTIF" }, 138 },
+            { "Look up", "Look up in a column|Look up in a row|Place of a value", { "VLOOKUP", "HLOOKUP", "MATCH" },
+                142 },
+            { "Text", "Join texts|Part of a text|Number of letters", { "CONCATENATE", "MID", "LEN" }, 134 },
+            { "Date", "Today|Date|Days between", { "TODAY", "DATE", "DAYS" }, 112 },
+            { "Money", "Payment of a loan|Value later|Value today", { "PMT", "FV", "PV" }, 136 },
+        };
+        for (int i = 0; i < LEN(FG); i++) {
+            m = rb_lines(&rb, FG[i].w, FG[i].items);
+            if (m >= 0) insert_func(FG[i].fn[m]);
+            rb_name(&rb, FG[i].name);
+        }
+        if (rb_big(&rb, "book", "All\nfunctions", "With their explanation", 0)) do_it(u, X_FUNC);
+        if (rb_big(&rb, "tag", "Names", "Names for cells", 0)) do_it(u, X_NAMES);
+        if (rb_big(&rb, "refresh", "Calculate\nagain", "F9", 0)) do_it(u, X_COUNT_AGAIN);
+        rb_name(&rb, "Formulas");
+        break;
     }
+    case DATA:
+        if (rb_big(&rb, "arrow-up", "Sort\nupwards", "By the column of the cursor", 0)) do_it(u, X_SORT_UP);
+        if (rb_big(&rb, "arrow-down", "Sort\ndownwards", "By the column of the cursor", 0)) do_it(u, X_SORT_DOWN);
+        if (rb_big(&rb, "sort", "Several\ncolumns", "Sort by up to three columns", 0)) do_it(u, X_SORT);
+        rb_name(&rb, "Sort");
+        if (rb_big(&rb, "filter", "Filter", "Show only some rows (Ctrl+Shift+L)", W->filtering ? B_ON : 0))
+            do_it(u, X_FILTER);
+        rb_name(&rb, "Filter");
+        if (rb_big(&rb, "copy", "No row\ntwice", "Takes away rows that are there more than once", 0) && commit()) {
+            struct area g = work_area();
+            drop_twins(g, looks_head(g));
+        }
+        if (rb_big(&rb, "columns", "Split\ntexts", "One cell becomes several: a;b;c", 0)) menu_open(u, "split");
+        m = menu(u, "split", "At every comma|At every semicolon|At every space|At every tab|At every slash");
+        if (m >= 0 && commit()) split_cells(",; \t/"[m]);
+        if (rb_big(&rb, "palette", "Colours\nby value", "Bars, scales and rules", side == SIDE_RULES ? B_ON : 0))
+            do_it(u, X_RULES);
+        rb_name(&rb, "Tools");
+        m = rb_lines(&rb, 128, "arrow-down:Fill downwards|arrow-right:Fill to the right|eraser:Clear the contents");
+        if (m >= 0) do_it(u, (int[]){ X_DOWN, X_RIGHT, X_CLEAR }[m]);
+        rb_name(&rb, "Fill");
+        break;
+    case VIEW:
+        if (rb_big(&rb, "snow", W->fr || W->fc ? "Stop\nfreezing" : "Freeze",
+                "Rows above and columns left of the cursor stay in view", W->fr || W->fc ? B_ON : 0))
+            do_it(u, X_FREEZE);
+        if (rb_big(&rb, "grid", "Lines", "Lines between the cells", W->nolines ? 0 : B_ON)) do_it(u, X_LINES);
+        rb_name(&rb, "Table");
+        m = rb_lines(&rb, 148, "eye-off:Hide rows|eye-off:Hide columns|maximize:As wide as the text");
+        if (m >= 0) do_it(u, (int[]){ X_HIDE_R, X_HIDE_C, X_FIT_C }[m]);
+        m = rb_lines(&rb, 148, "eye:Show hidden rows|eye:Show hidden columns|maximize:As high as the text");
+        if (m >= 0) do_it(u, (int[]){ X_SHOW_R, X_SHOW_C, X_FIT_R }[m]);
+        rb_name(&rb, "Rows and columns");
+        if (rb_big(&rb, "zoom-in", "Larger", "Ctrl++", 0)) do_it(u, X_ZIN);
+        if (rb_big(&rb, "zoom-out", "Smaller", "Ctrl+−", 0)) do_it(u, X_ZOUT);
+        if (rb_big(&rb, "file", "100 %", "Ctrl+0", 0)) do_it(u, X_Z100);
+        if (rb_big(&rb, "fullscreen", "Full\nscreen", "F11", u->state & 4 ? B_ON : 0)) do_it(u, X_FULL);
+        rb_name(&rb, "Size");
+        break;
+    }
+    rb_end(&rb);
 }
 
 static void goto_name(const char *t) {
@@ -3220,8 +3431,8 @@ static void table(struct ui *u, struct rect r) {
         E.sx = 0;
     }
     if (u->mods & M_CTRL && u->wheel && inside(r, u->mx, u->my) && u->layer >= u->top_layer) {
-        set_zoom(w->zoom * (u->wheel < 0 ? 1.1f : 1 / 1.1f));
-        u->wheel = 0;
+        int n = wheel_steps(u, 1);
+        if (n) set_zoom(w->zoom * powf(1.1f, -n));
     }
     pos_ready(b, b->cur);
     Z = w->zoom * 4 / 3;
@@ -3493,9 +3704,7 @@ static void table(struct ui *u, struct rect r) {
                 memmove(w->ch + i, w->ch + i + 1, (w->nch - i - 1) * sizeof(*w->ch));
                 w->ch[w->nch - 1] = k;
             } else {
-                struct chart *n = malloc(sizeof(*n));
-                *n = *k;
-                n->ref = 1;
+                struct chart *n = chart_copy(k);
                 n->x += 24;
                 n->y += 24;
                 w->ch = realloc(w->ch, (w->nch + 1) * sizeof(*w->ch));
@@ -3768,8 +3977,7 @@ static void side_chart(struct ui *u, struct rect r) {
     cut_top(&c, 8);
     NAMED("Cells");
     struct str o = { 0 };
-    if (n.sh >= 0 && n.sh != b->cur) put_sheet(&o, b->s[n.sh]->name);
-    put(&o, n.sh < 0 ? "deleted" : area_name(n.data), -1);
+    chart_where(b, &n, b->cur, &o);
     if (!typing) snprintf(data, sizeof(data), "%s", o.b);
     struct rect dr = cut_top(&c, 32);
     if (textbox(u, dr, data, sizeof(data), "A1:C10", 0) == 1) {
@@ -3789,18 +3997,32 @@ static void side_chart(struct ui *u, struct rect r) {
             p = x + 1;
         }
         struct area g;
-        if (sh >= 0 && area_parse(p, &g) && !same_area(g, n.data)) {
+        if (sh >= 0 && area_parse(p, &g)) {
+            if (!n.set && n.sh == sh && same_area(g, n.data)) goto same;
             n.data = g;
             n.sh = sh;
+            n.set = NULL;
             ch = true;
             key = &kd;
+        } else {  // "A1:A9, D1:D9": columns that lie apart
+            struct chart m = n;
+            m.set = NULL;
+            if (chart_areas(b, &m, b->cur, data)) {
+                n = m;
+                ch = true;
+                key = &kd;
+            }
         }
+    same:;
     }
     free(o.b);
     if (typing) {
         struct area g;
         char *p = strrchr(data, '!');
-        if (!area_parse(p ? p + 1 : data, &g)) round_line(u->c, dr, T.rad_s, 1.5f, T.bad);
+        struct chart m = { .kind = n.kind };
+        bool ok = area_parse(p ? p + 1 : data, &g) || chart_areas(b, &m, b->cur, data);
+        cset_drop(m.set);
+        if (!ok) round_line(u->c, dr, T.rad_s, 1.5f, T.bad);
     }
     cut_top(&c, 8);
     int v;
@@ -3813,9 +4035,11 @@ static void side_chart(struct ui *u, struct rect r) {
             ch = true;                                \
         }                                             \
     } while (0)
-    CHECK(head_row, "The first row has names");
-    CHECK(head_col, "The first column has names");
-    CHECK(by_row, "Every row is a series");
+    if (!n.set) {
+        CHECK(head_row, "The first row has names");
+        CHECK(head_col, "The first column has names");
+        CHECK(by_row, "Every row is a series");
+    }
     if (n.kind <= CH_BAR || n.kind == CH_AREA) { CHECK(stacked, "On top of each other"); }
     if (n.kind == CH_LINE) { CHECK(smooth, "Round lines"); }
     CHECK(legend, "Names of the colours");
@@ -3843,11 +4067,13 @@ static void side_chart(struct ui *u, struct rect r) {
     for (int i = 0; i < NPALETTE; i++) {
         struct rect q = cut_top(&c, 28);
         int h = ui_hit(u, ui_id(u, "palette", i, 0), q);
-        if (n.palette == i || h & H_HOVER) round_fill(u->c, q, 6, n.palette == i ? alpha(T.accent, 0.2f) : T.hover);
+        bool on = n.palette == i && !n.own[0];
+        if (on || h & H_HOVER) round_fill(u->c, q, 6, on ? alpha(T.accent, 0.2f) : T.hover);
         float s = (q.w - 16) / 8;
         for (int j = 0; j < 8; j++) round_fill(u->c, R(q.x + 8 + j * s, q.y + 7, s - 2, 14), 3, chart_colors[i][j]);
         if (h & H_CLICK) {
             n.palette = i;
+            n.own[0] = 0;
             ch = true;
         }
     }
@@ -3865,6 +4091,7 @@ static void side_chart(struct ui *u, struct rect r) {
         of = b->id;
         k = own_chart(picked_chart);
         int ref = k->ref;
+        if (k->set != n.set) cset_drop(k->set);
         *k = n;
         k->ref = ref;
         u->again = true;
@@ -4444,7 +4671,7 @@ static void frame(struct ui *u, void *data) {
     if (m >= 0 && m < LEN(FM) && FM[m]) do_it(u, FM[m]);
     if (O->start) of_start(u, r);
     else {
-        toolbar(u, cut_top(&r, 40));
+        ribbon(u, &r);
         formula_bar(u, cut_top(&r, 31));
         if (finding) {
             int x;
@@ -4506,6 +4733,8 @@ static void frame(struct ui *u, void *data) {
     dialogs(u);
     of_end(u);
 }
+
+const struct office *office_sheets(void) { return &of; }
 
 int app_sheets(int c, char **v) {
     prefs_load();

@@ -4,7 +4,7 @@
 #include "server.h"
 #include "calc.h"
 
-static struct surf *panel, *dock, *pop, *menu_s, *toast[4], *osd, *snapv, *sw, *over_, *icons_s, *ask, *wid[6];
+static struct surf *panel, *dock, *pop, *menu_s, *toast[4], *osd, *snapv, *sw, *over_, *icons_s, *ask, *wid[NWIDGETS];
 static float SW, SH;
 static double now_;
 static struct vx_sysstat st0, st1;
@@ -12,8 +12,8 @@ static float cpu_hist[60], mem_hist[60];
 static int hist_n;
 static struct vx_netif net[16];
 static int nnet;
-static struct vx_master vol;
-static bool have_audio;
+struct vx_master vol;
+bool have_audio;
 static float bar_h(void) { return P.panel == 1 ? 46 : P.panel == 4 ? 26 : 30; }
 static float dock_h(void) { return CLAMP(P.dock_size, 32, 80) + 14; }
 static bool has_dock(void) { return P.panel == 0 || P.panel == 2 || P.panel == 3; }
@@ -24,7 +24,7 @@ static const char *MON[] = { "January", "February", "March", "April", "May", "Ju
     "October", "November", "December" },
                   *DAY[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
-static struct tm tm_now(void) {
+struct tm tm_now(void) {
     time_t t = time(NULL);
     struct tm m;
     localtime_r(&t, &m);
@@ -64,7 +64,7 @@ static const char *ip_str(u32 ip) {
     return sfmt("%d.%d.%d.%d", b[0], b[1], b[2], b[3]);
 }
 
-static int audio_ctl(int cmd) {
+int audio_ctl(int cmd) {
 #ifdef VX_HOST
     if (getenv("VX_SOUND")) {  // tests: an invented sound card
         if (cmd == VXAU_MASTER_GET && !vol.volume) vol.volume = 60;
@@ -77,7 +77,7 @@ static int audio_ctl(int cmd) {
     return f < 0 ? -1 : ioctl(f, cmd, &vol);
 }
 
-static const char *vol_icon(void) {
+const char *vol_icon(void) {
     return vol.muted || !vol.volume ? "volume-mute" : vol.volume < 45 ? "volume-low" : "volume";
 }
 
@@ -104,7 +104,7 @@ static void osd_frame(struct ui *u, void *d) {
     if (u->t >= osd_until) surf_show(osd, false);
 }
 
-static void osd_show(const char *ic, const char *txt, float v) {
+void osd_show(const char *ic, const char *txt, float v) {
     snprintf(osd_icon, sizeof(osd_icon), "%s", ic);
     snprintf(osd_text, sizeof(osd_text), "%s", txt ? txt : "");
     osd_val = v;
@@ -125,12 +125,13 @@ int volume_change(int d) {
     audio_ctl(VXAU_MASTER_SET);
     osd_show(vol_icon(), NULL, vol.muted ? 0 : vol.volume / 100.0f);
     if (d) sound_play("volume");
-    surf_touch(panel);
-    if (pop->on) surf_touch(pop);
+    parts_touch();
     return vol.volume;
 }
 
 // ---- menu at the pointer ------------------------------------------------------------------------
+static int pop_shut, menu_tag, menu_shut;  // what the press that is being handled has closed already
+static float menu_x, menu_y;               // set while a menu is to hang from the panel instead of the pointer
 static char menu_items[2048];
 static void (*menu_fn)(int, void *);
 static void *menu_data;
@@ -152,7 +153,7 @@ static void menu_frame(struct ui *u, void *d) {
 }
 
 void shell_menu(int px, int py, const char *items, void (*fn)(int, void *), void *data) {
-    float w, h, x = px / D.s, y = py / D.s;
+    float w, h, x = menu_y ? menu_x : px / D.s, y = menu_y ? menu_y : py / D.s;
     if (menu_s->on) surf_show(menu_s, false);
     menu_measure(items, &w, &h);
     h = MIN(h, SH - 12);
@@ -162,6 +163,7 @@ void shell_menu(int px, int py, const char *items, void (*fn)(int, void *), void
     menu_fn = fn;
     menu_data = data;
     menu_fresh = true;
+    menu_tag = 0;
     surf_place(menu_s, x - 24, y - 16, w + 48, h + 56);
     surf_show(menu_s, true);
 }
@@ -377,7 +379,6 @@ static void app_menu(const char *id) {
 }
 
 // ---- popups: launcher, quick settings, calendar -------------------------------------------------
-enum { POP_NONE, POP_LAUNCH, POP_QUICK, POP_CAL };
 static int pop_kind;
 static char query[128];
 static int pick;
@@ -385,53 +386,80 @@ static struct scroll lsc, nsc;
 static char files_q[128], (*hits)[PATH_MAX];
 static int nhits, cal_off;
 
-static void pop_open(int kind) {
+static void pop_place(void);
+static float tray(struct ui *u, struct rect r, bool vertical);
+
+void pop_close(void) {
+    if (!pop->on) return;
+    surf_show(pop, false);
+    surf_touch(panel);
+}
+
+void pop_open(int kind) {
     if (pop->on && pop_kind == kind) {
-        surf_show(pop, false);
+        pop_close();
         return;
     }
     surf_drop(pop);
     if (menu_s->on) surf_show(menu_s, false);
     pop_kind = kind;
-    float w = kind == POP_LAUNCH ? MIN(720, SW - 24)
-        : kind == POP_QUICK      ? 344
-                                 : MIN(660, SW - 24),
-          h = kind == POP_LAUNCH ? MIN(548, SH - 110)
-        : kind == POP_QUICK      ? (have_audio ? 392 : 330)
-                                 : 392,
-          x, y;
-    int st = P.panel;
-    float gap = 8;
+    net_read();
+    have_audio = !audio_ctl(VXAU_MASTER_GET);
+    if (kind == POP_LAUNCH) {
+        *query = 0;
+        pick = 0;
+        lsc = (struct scroll){ 0 };
+    } else if (kind == POP_CAL) {
+        cal_off = 0;
+        unseen = 0;
+    } else parts_opened(kind);
+    pop_place();
+    pop->keys = true;
+    surf_show(pop, true);
+    surf_touch(panel);
+}
+
+// a click on the place that opened a popup closes it
+static void pop_click(int kind) {
+    if (pop_shut == kind) pop_shut = 0;
+    else pop_open(kind);
+}
+
+static void pop_place(void) {
+    int kind = pop_kind, st = P.panel;
+    float gap = 8, x, y, w, h;
+    if (kind == POP_LAUNCH) {
+        w = MIN(720, SW - 24);
+        h = MIN(548, SH - 110);
+    } else if (kind == POP_CAL) {
+        w = MIN(660, SW - 24);
+        h = 392;
+    } else if (kind == POP_QUICK) {
+        w = 344;
+        h = 336 + quick_rows(NULL, R(0, 0, 0, 0));
+    } else parts_size(kind, &w, &h);
     if (kind == POP_LAUNCH) {
         x = st == 1 ? gap : st == 3 ? (P.panel_side ? SW - w - 72 : 72) : (SW - w) / 2;
         y = st == 1   ? (P.panel_side ? 46 + gap : SH - 46 - gap - h)
             : st == 3 ? gap
             : st == 4 ? bar_h() + gap + 20
                       : MAX(bar_h() + gap, SH - dock_h() - 22 - h);
-        *query = 0;
-        pick = 0;
-        lsc = (struct scroll){ 0 };
     } else {
-        x = kind == POP_QUICK ? SW - w - gap : (st == 0 || st == 2 || st == 4) ? (SW - w) / 2 : SW - w - gap;
+        x = kind != POP_CAL ? SW - w - gap : (st == 0 || st == 2 || st == 4) ? (SW - w) / 2 : SW - w - gap;
         y = st == 1   ? (P.panel_side ? 46 + gap : SH - 46 - gap - h)
             : st == 3 ? SH - h - gap
                       : (st == 2 ? 46 : bar_h()) + gap;
         if (st == 3) x = P.panel_side ? SW - w - 72 : 72;
         if (st == 2) x = (SW - w) / 2;
-        cal_off = 0;
     }
     pop->slide_y = y > SH / 2 ? 14 : -14;
     if (st == 1 && !P.panel_side) pop->slide_y = 14;
-    pop->keys = true;
-    net_read();
-    have_audio = !audio_ctl(VXAU_MASTER_GET);
-    if (kind == POP_CAL) unseen = 0;
     surf_place(pop, x, y, w, h);
-    surf_show(pop, true);
-    surf_touch(panel);
 }
 
 void shell_popups_off(void) {
+    pop_shut = pop && pop->on ? pop_kind : 0;
+    menu_shut = menu_s && menu_s->on ? menu_tag : 0;
     if (pop && pop->on) {
         surf_show(pop, false);
         surf_touch(panel);
@@ -453,12 +481,13 @@ static const struct {
     { "Colours and style", "look",
         "accent dark mode light application style radius font size animation window buttons" },
     { "Icons and pointer", "icons", "cursor mouse icon theme size" },
-    { "Panel and dock", "panel", "taskbar island dock workspaces pinned apps" },
-    { "Widgets", "widgets", "clock calendar desktop note" },
+    { "Panel and dock", "panel", "taskbar island dock workspaces pinned apps clipboard battery caps lock player" },
+    { "Widgets", "widgets",
+        "clock calendar desktop note player battery clipboard network speed world quote water tasks photo moon" },
     { "Sound", "sound", "volume audio system sounds speaker microphone" },
     { "Splash and login", "splash", "boot start loading login lock screen" },
     { "Terminal", "terminal", "colours scheme shell" },
-    { "Display", "display", "resolution scale night light screen" },
+    { "Display", "display", "resolution scale night light screen brightness lid" },
     { "Network", "network", "ethernet ip dns wifi internet phone" },
     { "Keyboard and mouse", "input", "layout language repeat speed left handed shortcuts touchpad" },
     { "Date and time", "time", "clock timezone format" },
@@ -549,12 +578,18 @@ static int results(struct res *o, int max) {
     }
     char w[64];
     snprintf(w, sizeof(w), "%.*s", (int)strcspn(q, " "), q);
-    static char title[2][200];
+    static char title[3][200];
     if (n < max && !strchr(w, '/') && (!access(sfmt("/bin/%s", w), X_OK) || !access(sfmt("/usr/bin/%s", w), X_OK))) {
         snprintf(title[0], 200, "Run “%s”", q);
         o[n] = (struct res){ 5, title[0], "In a terminal" };
         snprintf(o[n].act, sizeof(o[n].act), "%s", q);
         snprintf(o[n++].icon, 24, "terminal");
+    }
+    if (n < max && strlen(q) > 2) {
+        snprintf(title[2], 200, "Ask the assistant: “%s”", q);
+        o[n] = (struct res){ 6, title[2], "Vectra OS Assistant" };
+        snprintf(o[n].act, sizeof(o[n].act), "%s", q);
+        snprintf(o[n++].icon, 24, "assistant");
     }
     if (n < max) {
         snprintf(title[1], 200, "Search the web for “%s”", q);
@@ -590,6 +625,7 @@ static void res_go(const struct res *r) {
     case 3: launch_cmd(sfmt("open %s", shq(r->act))); break;
     case 4: launch_cmd(sfmt("browser %s", shq(sfmt("?%s", r->act)))); break;
     case 5: launch_cmd(sfmt("terminal -e %s", shq(r->act))); break;
+    case 6: launch_cmd(sfmt("assistant %s", shq(r->act))); break;
     }
     surf_show(pop, false);
 }
@@ -623,6 +659,12 @@ static const char *full_name(void) {
     snprintf(n, sizeof(n), "%s", p && p->pw_gecos && *p->pw_gecos ? p->pw_gecos : D.user);
     n[strcspn(n, ",")] = 0;
     return n;
+}
+
+static void name_under(struct ui *u, struct rect r, const char *s) {  // in two lines when it is long
+    struct box o = clip_to(u->c, r);
+    text_wrap(u->c, r, A_CENTER, F_REG, 12, s, T.text);
+    u->c->clip = o;
 }
 
 static void launcher(struct ui *u, struct rect r) {
@@ -666,7 +708,8 @@ static void launcher(struct ui *u, struct rect r) {
         }
         scroll_end(u, in, &lsc, n * 50);
     } else {
-        static const char *cats[] = { "Internet", "Office", "Development", "Media", "Utilities", "System", "Games" };
+        static const char *cats[] = { "Internet", "Office", "Productivity", "Media", "Development", "Utilities",
+            "System", "Games" };
         struct rect c = scroll_begin(u, in, &lsc);
         float y = 0, cw = c.w / floorf(c.w / 98);
         int per = (int)(c.w / cw + 0.5f);
@@ -686,18 +729,18 @@ static void launcher(struct ui *u, struct rect r) {
             text_in(u->c, R(c.x + 8, c.y + y, 200, 26), A_LEFT, F_BOLD, 12, k < 0 ? "Pinned" : cats[k], T.dim);
             y += 28;
             for (int i = 0; i < n; i++) {
-                struct rect w = R(c.x + i % per * cw, c.y + y + i / per * 92, cw - 4, 88);
+                struct rect w = R(c.x + i % per * cw, c.y + y + i / per * 102, cw - 4, 98);
                 int h = list_row(u, w, (void *)(long)((k + 2) * 100 + i), false);
                 app_icon(u->c, e[i].id, R(w.x + (w.w - 46) / 2, w.y + 9, 46, 46));
                 const struct app *a = app_find(e[i].id);
-                text_in(u->c, R(w.x + 2, w.y + 60, w.w - 4, 20), A_CENTER, F_REG, 12, a ? a->name : e[i].id, T.text);
+                name_under(u, R(w.x + 2, w.y + 59, w.w - 4, 34), a ? a->name : e[i].id);
                 if (h & H_CLICK) {
                     launch_cmd(e[i].id);
                     surf_show(pop, false);
                 }
                 if (h & H_RCLICK) app_menu(e[i].id);
             }
-            y += (n + per - 1) / per * 92 + 8;
+            y += (n + per - 1) / per * 102 + 8;
         }
         scroll_end(u, in, &lsc, y);
         if (ch == 2) {}
@@ -796,24 +839,7 @@ static void quick(struct ui *u, struct rect r) {
     }
     in.y += 3 * 64 + 6;
     in.h -= 3 * 64 + 6;
-    if (have_audio) {
-        struct rect v = row(&in, 40);
-        card(u, v);
-        if (icon_button(u, R(v.x + 5, v.y + 4, 32, 32), vol_icon(), "Mute", 0)) {
-            vol.muted = !vol.muted;
-            audio_ctl(VXAU_MASTER_SET);
-            surf_touch(panel);
-        }
-        float f = vol.muted ? 0 : vol.volume / 100.0f;
-        if (slider(u, R(v.x + 42, v.y, v.w - 56, 40), &f, 0, 1)) {
-            vol.volume = (u32)(f * 100 + .5f);
-            vol.muted = 0;
-            audio_ctl(VXAU_MASTER_SET);
-            surf_touch(panel);
-        }
-        if (u->released) sound_play("volume");
-        row(&in, 12);
-    }
+    row(&in, quick_rows(u, in) + 12);
     struct rect s = row(&in, 44);
     float used = st1.mem_total ? (float)(st1.mem_total - st1.mem_free - st1.mem_cached) / st1.mem_total : 0,
           cpu = hist_n ? cpu_hist[(hist_n - 1) % 60] : 0;
@@ -909,7 +935,8 @@ static void pop_frame(struct ui *u, void *d) {
     pop->nglass = 1;
     if (pop_kind == POP_LAUNCH) launcher(u, r);
     else if (pop_kind == POP_QUICK) quick(u, r);
-    else calendar(u, r);
+    else if (pop_kind == POP_CAL) calendar(u, r);
+    else parts_page(u, r, pop_kind);
     round_line(u->c, r, MAX(T.rad + 4, 8), 1, T.dark ? 0x30FFFFFF : 0x28000000);
     if (u->key == KEY_ESC && !u->key_used) {
         if (pop_kind == POP_LAUNCH && *query) {
@@ -931,63 +958,155 @@ static int spot(struct ui *u, struct rect r, const char *id, bool on) {
 
 static int cameras_on, mics_on;  // programs that see or hear the user right now
 
-// from the right (or the bottom); returns the used length
+static void desk_toggle(void) {  // all windows out of the way, and back
+    static struct window *l[256];
+    static int k;
+    bool any = false;
+    for (int i = 0; i < D.nwin; i++) any |= win_here(D.win[i]) && !(D.win[i]->flags & W_DIALOG);
+    if (any) {
+        k = 0;
+        for (int i = 0; i < D.nwin; i++)
+            if (win_here(D.win[i]) && !(D.win[i]->flags & W_DIALOG)) l[k++] = D.win[i];
+        for (int i = 0; i < k; i++) win_minimize(l[i], true);
+    } else {
+        for (int i = 0; i < k; i++)
+            for (int j = 0; j < D.nwin; j++)
+                if (D.win[j] == l[i] && l[i]->min) {
+                    win_focus(l[i]);
+                    break;
+                }
+        k = 0;
+    }
+}
+
+static void bars(struct ui *u, struct rect c) {  // processor and memory, two little columns
+    float used = st1.mem_total ? (float)(st1.mem_total - st1.mem_free - st1.mem_cached) / st1.mem_total : 0,
+          v[2] = { hist_n ? cpu_hist[(hist_n - 1) % 60] : 0, used };
+    struct rect b = center(c, 18, 16);
+    for (int i = 0; i < 2; i++) {
+        struct rect k = R(b.x + i * 11, b.y, 7, 16);
+        round_fill(u->c, k, 2, alpha(T.dim, 0.3f));
+        float h = 16 * clampf(v[i], 0.06f, 1);
+        round_fill(u->c, R(k.x, k.y + 16 - h, 7, h), 2, v[i] > 0.9f ? T.bad : i ? T.good : T.accent);
+    }
+    tooltip(u, c, sfmt("Processor %d%%, memory %d%%", (int)(v[0] * 100 + 0.5f), (int)(v[1] * 100 + 0.5f)));
+}
+
+// from the right (or the bottom); returns the used length, which is all that it does without u
 static float tray(struct ui *u, struct rect r, bool vertical) {
     float used = 0, sz = vertical ? 34 : 30;
-    bool q = pop->on && pop_kind == POP_QUICK;
+    int h, open = pop->on ? pop_kind : 0;
     const struct vx_netif *n = net_best();
-#define CELL(k) \
-    (used += (k), vertical ? R(r.x + (r.w - 40) / 2, r.y + r.h - used, 40, k) : R(r.x + r.w - used, r.y, k, r.h))
-    struct rect c = CELL(sz);
-    int h = spot(u, c, "bell", false);
-    icon(u->c, P.dnd ? "bell-off" : "bell", center(c, 16, 16), T.text);
-    if (unseen && !P.dnd) disc(u->c, c.x + c.w / 2 + 6, c.y + c.h / 2 - 6, 4, T.accent);
-    if (h & H_PRESS) pop_open(POP_CAL);
-    tooltip(u, c, NULL);
-    bool two = strchr(P.keymaps, ' ') != NULL;
-    float w = (have_audio ? 26 : 0) + 26 + 8;
-    struct rect g = CELL(vertical ? w : w);
-    h = spot(u, g, "quick", q);
-    float at = 4;
-    struct rect i1;
-#define ICON(name, col)                                                                                 \
-    (i1 = vertical ? R(g.x + 12, g.y + at + 5, 16, 16) : R(g.x + at + 5, g.y + (g.h - 16) / 2, 16, 16), \
-        icon(u->c, name, i1, col), at += 26)
-    if (have_audio) ICON(vol_icon(), T.text);
-    ICON(n && n->link ? "ethernet" : "globe", n && n->link && n->ip ? T.text : T.faint);
-    if (h & H_PRESS) pop_open(POP_QUICK);
-    if (h & H_HOVER && u->wheel && have_audio) volume_change(u->wheel < 0 ? 5 : -5);
-    if (two) {
-        struct rect k = CELL(34);
-        h = spot(u, k, "keys", false);
+    struct rect c;
+#define CELL(k)                                                                                                       \
+    (used += (k), c = vertical ? R(r.x + (r.w - 40) / 2, r.y + r.h - used, 40, k) : R(r.x + r.w - used, r.y, k, r.h), \
+        u != NULL)
+#define SIGN(name, col) icon(u->c, name, center(c, 16, 16), col)
+    if (P.parts & PART_BELL && CELL(sz)) {
+        h = spot(u, c, "bell", false);
+        SIGN(P.dnd ? "bell-off" : "bell", T.text);
+        if (unseen && !P.dnd) disc(u->c, c.x + c.w / 2 + 6, c.y + c.h / 2 - 6, 4, T.accent);
+        if (h & H_PRESS) pop_click(POP_CAL);
+        tooltip(u, c, unseen ? "New messages" : "Notifications");
+    }
+    if (P.parts & PART_POWER && power.percent >= 0 && CELL(vertical ? 34 : P.battery_text ? 68 : 36)) {
+        h = spot(u, c, "battery", open == POP_POWER);
+        bool t = P.battery_text && !vertical;
+        battery_draw(u->c, t ? R(c.x + 7, c.y, 24, c.h) : center(c, 24, c.h), T.text);
+        if (t) text_in(u->c, R(c.x + 34, c.y, 32, c.h), A_LEFT, F_MED, 12, sfmt("%d%%", power.percent), T.text);
+        if (h & H_PRESS) pop_click(POP_POWER);
+        if (h & H_HOVER && u->wheel) brightness_change(u->wheel < 0 ? 5 : -5);
+        tooltip(u, c, power_text());
+    }
+    if (CELL(34)) {
+        h = spot(u, c, "quick", open == POP_QUICK);
+        SIGN(n && n->link ? "ethernet" : "globe", n && n->link && n->ip ? T.text : T.faint);
+        if (h & H_PRESS) pop_click(POP_QUICK);
+        tooltip(u, c, n && n->link && n->ip ? "Connected" : "Not connected");
+    }
+    if (P.parts & PART_SOUND && have_audio && CELL(sz)) {
+        h = spot(u, c, "sound", open == POP_SOUND);
+        SIGN(vol_icon(), T.text);
+        if (h & H_PRESS) pop_click(POP_SOUND);
+        if (h & H_HOVER && u->wheel) volume_change(u->wheel < 0 ? 5 : -5);
+        tooltip(u, c, vol.muted ? "Muted" : sfmt("Volume %u%%", vol.volume));
+    }
+    if (P.parts & PART_CLIP && CELL(sz)) {
+        h = spot(u, c, "clips", open == POP_CLIP);
+        SIGN("paste", T.text);
+        if (h & H_PRESS) pop_click(POP_CLIP);
+        tooltip(u, c, "Clipboard   Super+V");
+    }
+    if (P.parts & PART_NIGHT && CELL(sz)) {
+        h = spot(u, c, "night", P.night);
+        SIGN("moon", P.night ? T.accent : T.text);
+        if (h & H_CLICK) {
+            P.night = !P.night;
+            prefs_save();
+        }
+        tooltip(u, c, "Night light");
+    }
+    if (P.parts & PART_SHOT && CELL(sz)) {
+        h = spot(u, c, "shot", false);
+        SIGN("g-shot", T.text);
+        if (h & H_CLICK) launch_cmd("screenshot");
+        tooltip(u, c, "Screenshot");
+    }
+    if (P.parts & PART_DESK && CELL(sz)) {
+        h = spot(u, c, "desk", false);
+        SIGN("display", T.text);
+        if (h & H_CLICK) desk_toggle();
+        tooltip(u, c, "Show the desktop   Super+D");
+    }
+    if (strchr(P.keymaps, ' ') && CELL(34)) {
+        h = spot(u, c, "keys", false);
         char id[16];
         snprintf(id, sizeof(id), "%s", P.keymap);
         for (char *p = id; *p; p++) *p = toupper(*p);
-        text_in(u->c, k, A_CENTER, F_MED, 11.5f, id, T.text);
+        text_in(u->c, c, A_CENTER, F_MED, 11.5f, id, T.text);
         if (h & H_CLICK) shell_key(57, M_SUPER, ' ', true);
+        tooltip(u, c, keymap_title(P.keymap));
     }
-    // somebody is looking at the screen
-    if (D.captured > 0 && D.t - D.captured < 2) {
-        struct rect k = CELL(28);
-        disc(u->c, k.x + k.w / 2, k.y + k.h / 2, 5, T.bad);
-        ring(u->c, k.x + k.w / 2, k.y + k.h / 2, 8, 1.2f, alpha(T.bad, 0.5f));
-        if (spot(u, k, "rec", false) & H_CLICK) launch_cmd("recorder");
+    if (P.parts & PART_CAPS && D.mods & M_CAPS && CELL(28)) {
+        struct rect k = center(c, 18, 18);
+        round_fill(u->c, k, 5, T.accent);
+        text_in(u->c, k, A_CENTER, F_BOLD, 11.5f, "A", T.on_accent);
+        tooltip(u, c, "Caps Lock is on");
+    }
+    struct client *m = P.parts & PART_PLAYER ? player_now() : NULL;
+    if (m && CELL(sz)) {
+        h = spot(u, c, "player", false);
+        SIGN(m->med == 1 ? "pause" : "play", T.text);
+        if (h & H_CLICK) media_send(m, MEDIA_PLAY, 0);
+        if (h & H_RCLICK) pop_click(POP_SOUND);
+        if (h & H_HOVER && u->wheel && m->med_tracks) media_send(m, u->wheel < 0 ? MEDIA_NEXT : MEDIA_PREV, 0);
+        tooltip(u, c, m->med_title);
+    }
+    if (P.parts & PART_METER && CELL(32)) {
+        if (spot(u, c, "meter", false) & H_CLICK) launch_cmd("monitor");
+        bars(u, c);
+    }
+    // somebody is looking at the screen, sees or hears
+    if (D.captured > 0 && D.t - D.captured < 2 && CELL(28)) {
+        h = spot(u, c, "rec", false);
+        disc(u->c, c.x + c.w / 2, c.y + c.h / 2, 5, T.bad);
+        ring(u->c, c.x + c.w / 2, c.y + c.h / 2, 8, 1.2f, alpha(T.bad, 0.5f));
+        if (h & H_CLICK) launch_cmd("recorder");
+        tooltip(u, c, "The screen is being recorded");
         ui_wake(u, 1);
     }
-    if (cameras_on) {
-        struct rect k = CELL(28);
-        spot(u, k, "cam", false);
-        icon(u->c, "camera", center(k, 16, 16), T.good);
-        tooltip(u, k, "The camera is on");
+    if (cameras_on && CELL(28)) {
+        spot(u, c, "cam", false);
+        SIGN("camera", T.good);
+        tooltip(u, c, "The camera is on");
     }
-    if (mics_on) {
-        struct rect k = CELL(28);
-        spot(u, k, "mic", false);
-        icon(u->c, "mic", center(k, 16, 16), T.good);
-        tooltip(u, k, "The microphone is on");
+    if (mics_on && CELL(28)) {
+        spot(u, c, "mic", false);
+        SIGN("mic", T.good);
+        tooltip(u, c, "The microphone is on");
     }
 #undef CELL
-#undef ICON
+#undef SIGN
     return used;
 }
 
@@ -1011,7 +1130,7 @@ static float pills(struct ui *u, float x, float cy, bool vertical) {  // workspa
 static bool clock_spot(struct ui *u, struct rect r, const char *t, int font, float size) {
     int h = spot(u, r, "clock", pop->on && pop_kind == POP_CAL);
     text_in(u->c, r, A_CENTER, font, size, t, T.text);
-    if (h & H_PRESS) pop_open(POP_CAL);
+    if (h & H_PRESS) pop_click(POP_CAL);
     return h;
 }
 
@@ -1051,7 +1170,7 @@ static void panel_frame(struct ui *u, void *d) {
     if (P.panel == 1) {  // taskbar
         fill(u->c, R(0, P.panel_side ? H - 1 / u->c->s : 0, u->w, 1 / u->c->s), edge);
         struct rect b = R(6, 0, 46, H);
-        if (spot(u, b, "start", lon) & H_PRESS) pop_open(POP_LAUNCH);
+        if (spot(u, b, "start", lon) & H_PRESS) pop_click(POP_LAUNCH);
         logo(u->c, center(b, 24, 24), T.accent, mix(T.accent, RGB(0x22D3EE), 0.7f));
         float x = 60 + pills(u, 64, H / 2, false) + 8;
         float c = MAX(text_w(F_MED, 13, time_str(sec)), text_w(F_REG, 11.5f, date_str(0))) + 22;
@@ -1059,21 +1178,21 @@ static void panel_frame(struct ui *u, void *d) {
         int h = spot(u, k, "clock", pop->on && pop_kind == POP_CAL);
         text_in(u->c, R(k.x, k.y + 5, c, 18), A_CENTER, F_MED, 13, time_str(sec), T.text);
         text_in(u->c, R(k.x, k.y + 23, c, 16), A_CENTER, F_REG, 11.5f, date_str(0), T.dim);
-        if (h & H_PRESS) pop_open(POP_CAL);
+        if (h & H_PRESS) pop_click(POP_CAL);
         float t = tray(u, R(0, 0, k.x - 4, H), false);
         task_buttons(u, R(x, 0, k.x - 4 - t - x - 8, H));
     } else if (P.panel == 2) {  // island
         s->glass_rad[0] = H / 2;
         round_line(u->c, r, H / 2, 1, edge);
         struct rect b = R(6, 0, 34, H);
-        if (spot(u, b, "start", lon) & H_PRESS) pop_open(POP_LAUNCH);
+        if (spot(u, b, "start", lon) & H_PRESS) pop_click(POP_LAUNCH);
         logo(u->c, center(b, 17, 17), T.accent, mix(T.accent, RGB(0x22D3EE), 0.7f));
         float x = 50 + pills(u, 50, H / 2, false) + 8, t = tray(u, R(0, 0, u->w - 10, H), false);
         clock_spot(u, R(x, 0, u->w - 10 - t - x - 6, H), sfmt("%s   %s", date_str(0), time_str(sec)), F_MED, 13);
     } else if (P.panel == 3) {  // everything in one column
         fill(u->c, R(P.panel_side ? 0 : u->w - 1 / u->c->s, 0, 1 / u->c->s, H), edge);
         struct rect b = R(6, 8, u->w - 12, 44);
-        if (spot(u, b, "start", lon) & H_PRESS) pop_open(POP_LAUNCH);
+        if (spot(u, b, "start", lon) & H_PRESS) pop_click(POP_LAUNCH);
         logo(u->c, center(b, 26, 26), T.accent, mix(T.accent, RGB(0x22D3EE), 0.7f));
         float y = 62 + pills(u, 62, u->w / 2, true) + 6;
         struct rect k = R(4, H - 52, u->w - 8, 46);
@@ -1082,7 +1201,7 @@ static void panel_frame(struct ui *u, void *d) {
         text_in(u->c, R(k.x, k.y + 5, k.w, 19), A_CENTER, F_BOLD, 14,
             sfmt("%02d", P.clock24 ? m.tm_hour : (m.tm_hour + 11) % 12 + 1), T.text);
         text_in(u->c, R(k.x, k.y + 22, k.w, 19), A_CENTER, F_REG, 14, sfmt("%02d", m.tm_min), T.text);
-        if (h & H_PRESS) pop_open(POP_CAL);
+        if (h & H_PRESS) pop_click(POP_CAL);
         float t = tray(u, R(0, 0, u->w, H - 56), true);
         struct entry e[64];
         int n = entries(e, 64);
@@ -1102,7 +1221,7 @@ static void panel_frame(struct ui *u, void *d) {
     } else {  // thin bar at the top
         fill(u->c, R(0, H - 1 / u->c->s, u->w, 1 / u->c->s), edge);
         struct rect b = R(6, 0, 34, H);
-        if (spot(u, b, "start", lon) & H_PRESS) pop_open(POP_LAUNCH);
+        if (spot(u, b, "start", lon) & H_PRESS) pop_click(POP_LAUNCH);
         logo(u->c, center(b, 16, 16), T.accent, mix(T.accent, RGB(0x22D3EE), 0.7f));
         float x = 50 + pills(u, 50, H / 2, false) + 10;
         const struct app *a = D.focus ? app_find(D.focus->app) : NULL;
@@ -1111,9 +1230,14 @@ static void panel_frame(struct ui *u, void *d) {
         struct rect n = R(x, 0, w, H);
         int h = spot(u, n, "appname", false);
         text_in(u->c, n, A_CENTER, F_BOLD, 13, t, T.text);
-        if (h & (H_CLICK | H_RCLICK)) {
+        if (h & H_CLICK && menu_shut) menu_shut = 0;
+        else if (h & (H_CLICK | H_RCLICK)) {
+            menu_x = n.x;
+            menu_y = H + 5;
             if (D.focus) shell_window_menu(D.focus);
             else shell_desktop_click(2, false);
+            menu_y = 0;
+            menu_tag = 1;
         }
         const char *cl = sfmt("%s   %s", date_str(0), time_str(sec));
         float cw = text_w(F_MED, 13, cl) + 24;
@@ -1201,7 +1325,7 @@ static void dock_frame(struct ui *u, void *d) {
             tipy = MIN(c.y, top);
         }
         if (h & H_CLICK) {
-            if (start) pop_open(POP_LAUNCH);
+            if (start) pop_click(POP_LAUNCH);
             else app_click(a->id);
         }
         if (h & H_RCLICK && a) app_menu(a->id);
@@ -1413,13 +1537,13 @@ void shell_desktop_click(int b, bool dbl) {
             desk_menu_do, NULL);
 }
 
-enum { W_CLOCK, W_CALENDAR, W_SYSTEM, W_ANALOG, W_NOTE, W_DISK };
-
 static const struct {
     float w, h;
     const char *id;
 } WID[] = { { 300, 118, "clock" }, { 260, 250, "calendar" }, { 260, 132, "system" }, { 190, 190, "analog" },
-    { 260, 170, "note" }, { 260, 84, "disk" } };
+    { 260, 170, "note" }, { 260, 84, "disk" }, { 300, 108, "player" }, { 260, 92, "battery" }, { 260, 190, "clips" },
+    { 260, 132, "speed" }, { 260, 152, "world" }, { 300, 128, "quote" }, { 260, 112, "water" }, { 260, 190, "tasks" },
+    { 260, 176, "photo" }, { 260, 96, "moon" }, { 260, 128, "passed" } };
 
 static struct {
     int k;
@@ -1428,7 +1552,7 @@ static struct {
 } drag = { -1 };
 
 static void wid_save(int k, float x, float y) {
-    char o[256] = "", p[256], *sv;
+    char o[sizeof(P.widget_pos) + 40] = "", p[sizeof(P.widget_pos)], *sv;
     snprintf(p, sizeof(p), "%s", P.widget_pos);
     for (char *w = strtok_r(p, " ", &sv); w; w = strtok_r(NULL, " ", &sv))
         if (strncmp(w, WID[k].id, strlen(WID[k].id))) {
@@ -1446,20 +1570,15 @@ static void wid_menu_do(int k, void *d) {
     } else launch_cmd("settings widgets");
 }
 
-static void widget_frame(struct ui *u, void *d) {
-    int k = (int)(long)d;
+// h: what ui_hit() said of the widget or of a part of it. True: it was moved, so this is not a click
+bool widget_drag(struct ui *u, int k, int h) {
     struct surf *s = wid[k];
-    struct rect r = R(0, 0, u->w, u->h);
-    NOTE("widget\t%s", WID[k].id);
-    int h = ui_hit(u, 1, r);
-    struct tm m = tm_now();
     if (h & H_PRESS) {
         drag.k = k;
         drag.dx = u->mx;
         drag.dy = u->my;
         drag.moved = false;
     }
-    if (h & H_RCLICK) shell_menu(D.mx, D.my, "close:Remove this widget|grid:Widget settings", wid_menu_do, d);
     if (h & H_DOWN && drag.k == k) {
         float nx = clampf(D.mx / D.s - drag.dx, 0, SW - u->w), ny = clampf(D.my / D.s - drag.dy, 0, SH - u->h);
         drag.moved |= fabsf(nx - s->x / D.s) > 3 || fabsf(ny - s->y / D.s) > 3;
@@ -1472,7 +1591,20 @@ static void widget_frame(struct ui *u, void *d) {
                 if (wid[i]->on) wid_save(i, wid[i]->x / D.s, wid[i]->y / D.s);
             prefs_save();
         }
+        return drag.moved;
     }
+    return false;
+}
+
+static void widget_frame(struct ui *u, void *d) {
+    int k = (int)(long)d;
+    struct surf *s = wid[k];
+    struct rect r = R(0, 0, u->w, u->h);
+    NOTE("widget\t%s", WID[k].id);
+    int h = ui_hit(u, 1, r);
+    struct tm m = tm_now();
+    widget_drag(u, k, h);
+    if (h & H_RCLICK) shell_menu(D.mx, D.my, "close:Remove this widget|grid:Widget settings", wid_menu_do, d);
     if (k == W_CLOCK) {
         soft_text(u->c, R(0, 0, u->w, 80), A_RIGHT, F_MED, 68, time_str(false));
         soft_text(u->c, R(0, 82, u->w - 3, 26), A_RIGHT, F_MED, 17, date_str(1));
@@ -1566,12 +1698,12 @@ static void widget_frame(struct ui *u, void *d) {
         caption(u, R(in.x, in.y, in.w, 20), sfmt("%s free", size_str(fr)), A_RIGHT);
         progress(u, R(in.x, in.y + 32, in.w, 8), all > 0 ? (all - fr) / all : 0);
         ui_wake(u, 10);
-    }
+    } else parts_widget(u, in, k);
 }
 
 static void widgets_place(void) {
     struct box a = shell_work();
-    float y = a.y0 / D.s + 26, x1 = a.x1 / D.s - 28;
+    float top = a.y0 / D.s + 26, bottom = a.y1 / D.s - 10, y = top, x1 = a.x1 / D.s - 28, wide = 0;
     struct rect at[LEN(WID)] = { 0 };  // where somebody has put them
     for (int k = 0; k < LEN(WID); k++) {
         const char *p = strstr(P.widget_pos, WID[k].id);
@@ -1582,15 +1714,23 @@ static void widgets_place(void) {
     for (int k = 0; k < LEN(WID); k++) {
         bool on = P.widgets & 1 << k;
         float w = WID[k].w, h = WID[k].h;
-        if (on && !at[k].w) {  // the next free place at the right edge
+        while (on && !at[k].w) {  // the next free place at the right edge, then in the column beside it
+            struct rect r = R(x1 - w, y, w, h), *hit = NULL;
             for (int i = 0; i < LEN(WID); i++)
-                if (at[i].w && at[i].x + at[i].w > x1 - w && at[i].y < y + h && at[i].y + at[i].h > y) {
-                    y = at[i].y + at[i].h + 18;
-                    i = -1;
-                }
-            at[k] = R(x1 - w, y, w, h);
-            on = y + h <= a.y1 / D.s - 10;
-            if (on) y += h + 18;
+                if (at[i].w && at[i].x < x1 && r.x < at[i].x + at[i].w && at[i].y < y + h && y < at[i].y + at[i].h)
+                    hit = &at[i];
+            if (hit) y = hit->y + hit->h + 18;
+            else if (y == top || y + h <= bottom) {
+                at[k] = r;
+                y += h + 18;
+                wide = MAX(wide, w);
+            }
+            if (!at[k].w && y + h > bottom) {
+                x1 -= MAX(wide, 260) + 18;
+                wide = 0;
+                y = top;
+                on = x1 - w > a.x0 / D.s + 120;
+            }
         }
         if (on) surf_place(wid[k], at[k].x, at[k].y, w, h);
         surf_show(wid[k], on);
@@ -2006,6 +2146,8 @@ bool shell_key(int code, int m, u32 ch, bool down) {
     case 113: volume_change(0); return true;
     case 114: volume_change(-5); return true;
     case 115: volume_change(5); return true;
+    case 224: brightness_change(-10); return true;
+    case 225: brightness_change(10); return true;
     case 116: shell_ask_session(4); return true;
     case 142: lock_screen(); return true;
     case 140: launch_cmd("calculator"); return true;
@@ -2013,13 +2155,14 @@ bool shell_key(int code, int m, u32 ch, bool down) {
     case 163:
     case 164:
     case 165:
-    case 166:
-        for (int i = D.nwin - 1; i >= 0; i--)
-            if (!strcmp(D.win[i]->app, "music") || !strcmp(D.win[i]->app, "video")) {
-                key_to(D.win[i], code);
-                break;
-            }
+    case 166: {
+        struct client *c = player_now();
+        if (c && code == 163) media_send(c, MEDIA_NEXT, 0);
+        else if (c && code == 165) media_send(c, MEDIA_PREV, 0);
+        else if (c && (code == 164 || c->med == 1)) media_send(c, MEDIA_PLAY, 0);
+        else if (!c && code == 164) launch_cmd("music");
         return true;
+    }
     }
     if (sw->on) {
         if (code == 15) sw_step(m & M_SHIFT ? -1 : 1);
@@ -2089,10 +2232,7 @@ bool shell_key(int code, int m, u32 ch, bool down) {
         return true;
     case 104: ws_go(D.ws - 1); return true;
     case 109: ws_go(D.ws + 1); return true;
-    case 15:
-        if (over_->on) surf_show(over_, false);
-        else goto over;
-        return true;
+    case 15: shell_overview(!over_->on); return true;
     case 57: next_keymap(); return true;
     case 28: launch_cmd("terminal"); return true;
     }
@@ -2118,41 +2258,27 @@ bool shell_key(int code, int m, u32 ch, bool down) {
     case 'M':
         if (f) win_minimize(f, true);
         return true;
-    case 'D': {
-        static struct window *l[256];
-        static int k;
-        bool any = false;
-        for (int i = 0; i < D.nwin; i++) any |= win_here(D.win[i]) && !(D.win[i]->flags & W_DIALOG);
-        if (any) {
-            k = 0;
-            for (int i = 0; i < D.nwin; i++)
-                if (win_here(D.win[i]) && !(D.win[i]->flags & W_DIALOG)) l[k++] = D.win[i];
-            for (int i = 0; i < k; i++) win_minimize(l[i], true);
-        } else {
-            for (int i = 0; i < k; i++)
-                for (int j = 0; j < D.nwin; j++)
-                    if (D.win[j] == l[i] && l[i]->min) {
-                        win_focus(l[i]);
-                        break;
-                    }
-            k = 0;
-        }
-        return true;
-    }
-    case 'W':
-    over:
-        shell_popups_off();
-        over_layout();
-        ov_drag = -1;
-        surf_place(over_, 0, 0, SW, SH);
-        surf_show(over_, true);
-        return true;
+    case 'D': desk_toggle(); return true;
+    case 'V': pop_open(POP_CLIP); return true;
+    case 'W': shell_overview(true); return true;
     }
     return false;
 }
 
+void shell_overview(bool on) {
+    if (!over_ || D.locked || on == over_->on) return;
+    if (on) {
+        shell_popups_off();
+        over_layout();
+        ov_drag = -1;
+        surf_place(over_, 0, 0, SW, SH);
+    }
+    surf_show(over_, on);
+}
+
 // ---- life cycle ---------------------------------------------------------------------------------
 void shell_windows(void) {
+    if (D.locked) greet_touch();
     if (!panel) return;
     surf_touch(panel);
     if (dock) surf_touch(dock);
@@ -2171,7 +2297,7 @@ void shell_hotplug(const struct vx_hotplug *o, const struct vx_hotplug *n) {
     }
     if (o->audio != n->audio) {
         have_audio = !audio_ctl(VXAU_MASTER_GET);
-        surf_touch(panel);
+        parts_touch();
     }
     if (n->cameras != (u32)cameras_on || n->microphones != (u32)mics_on) {
         cameras_on = n->cameras;
@@ -2209,7 +2335,7 @@ void shell_hotplug(const struct vx_hotplug *o, const struct vx_hotplug *n) {
 // desktop looks into their files.
 static double dues(double t) {  // seconds until the next one
     static time_t last, next;
-    static struct timespec seen[2];
+    static struct timespec seen[3];
     static bool begun;
     time_t now = time(NULL);
     if (!begun || now < last - 5) {
@@ -2217,10 +2343,11 @@ static double dues(double t) {  // seconds until the next one
         last = now - 1;
         next = 0;
     }
-    char p[2][PATH_MAX];
+    char p[3][PATH_MAX];
+    static const char *const FILES[] = { "alarms", "reminders", "nudges" };
     bool fresh = next && now >= next;
-    for (int i = 0; i < 2; i++) {
-        snprintf(p[i], sizeof(p[i]), "%s/.config/aura/%s", home_dir(), i ? "reminders" : "alarms");
+    for (int i = 0; i < 3; i++) {
+        snprintf(p[i], sizeof(p[i]), "%s/.config/aura/%s", home_dir(), FILES[i]);
         struct stat s;
         struct timespec m = stat(p[i], &s) ? (struct timespec){ 0, 0 } : s.st_mtim;
         if (memcmp(&m, &seen[i], sizeof(m))) {
@@ -2232,11 +2359,19 @@ static double dues(double t) {  // seconds until the next one
     (void)t;
     next = 0;
     bool ring_ = false;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         char *b = read_file(p[i], NULL), *sv;
         for (char *l = b ? strtok_r(b, "\n", &sv) : NULL; l; l = strtok_r(NULL, "\n", &sv)) {
             long at = 0;
-            if (i) {
+            if (i == 2) {
+                at = nudge_time(l, last);
+                if (at > last && at <= now) {
+                    char *f[5] = { l, "", "", "bell", "" };
+                    for (int k = 0; k < 5 && l; k++) f[k] = strsep(&l, "\t");
+                    if (now - at < 90) shell_notify(f[1], f[2], f[3], f[4]);  // not all of them after a long sleep
+                    at = nudge_time(f[0], now);
+                }
+            } else if (i) {
                 char *txt;
                 at = strtol(l, &txt, 10);
                 if (*txt != '\t') continue;
@@ -2254,7 +2389,14 @@ static double dues(double t) {  // seconds until the next one
         }
         free(b);
     }
-    if (ring_) launch_cmd(sfmt("clock --ring %ld", (long)now));
+    if (ring_) {
+        if (power.lid) {  // somebody may want to see what rings
+            D.last_input = D.t;
+            if (D.blank) damage_all();
+            D.blank = false;
+        }
+        launch_cmd(sfmt("clock --ring %ld", (long)now));
+    }
     last = now;
     return next ? MAX(0.01, next - now) : 1e9;
 }
@@ -2268,7 +2410,24 @@ double shell_tick(double t) {
     min = m.tm_min;
     if (!panel || !panel->frame) return t + 60;
     bool live = D.t - D.last_input < 600 && !D.blank;
-    if (t - sys_t >= 0.95 && live && (P.widgets & 4 || (pop->on && pop_kind == POP_QUICK))) {
+    bool load = P.widgets & 1 << W_SYSTEM || P.parts & PART_METER || (pop->on && pop_kind == POP_QUICK),
+         speed = P.widgets & 1 << W_SPEED;
+    if (speed && live) {
+        static double at;
+        static u64 rx, tx;
+        if (t - at >= 0.95) {
+            u64 r = 0, s = 0;
+            net_read();
+            for (int i = 0; i < nnet; i++)
+                if (!net[i].loopback) r += net[i].rx, s += net[i].tx;
+            if (at && r >= rx && s >= tx) speed_note((r - rx) / (t - at), (s - tx) / (t - at));
+            at = t;
+            rx = r;
+            tx = s;
+            if (wid[W_SPEED]->on) surf_touch(wid[W_SPEED]);
+        }
+    }
+    if (t - sys_t >= 0.95 && live && load) {
         sys_t = t;
         st0 = st1;
         if (vx_sysstat(&st1)) memset(&st1, 0, sizeof(st1));
@@ -2284,17 +2443,19 @@ double shell_tick(double t) {
             hist_n++;
         }
         if (wid[W_SYSTEM]->on) surf_touch(wid[W_SYSTEM]);
+        if (P.parts & PART_METER) surf_touch(panel);
     }
     if (minute || P.clock_sec) {
-        surf_touch(panel);
+        parts_touch();
         if (pop->on && pop_kind == POP_CAL) surf_touch(pop);
     }
     if (minute)
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < NWIDGETS; i++)
             if (wid[i]->on) surf_touch(wid[i]);
     static double net_t;
     if (t - net_t > 5) {
         net_t = t;
+        if (getenv("AURA_POWER")) power_read();
         struct vx_netif old[16];
         memcpy(old, net, sizeof(net));
         net_read();
@@ -2333,11 +2494,7 @@ double shell_tick(double t) {
     struct timespec w;
     clock_gettime(CLOCK_REALTIME, &w);
     double frac = 1 - w.tv_nsec / 1e9, due = greet_active() ? 5 : dues(t);
-    return t +
-        MIN(due,
-            P.clock_sec || P.widgets & 4 || (pop->on && pop_kind == POP_QUICK) ? frac
-                                                                               : MIN(5, 60 - m.tm_sec - 1 + frac)) +
-        0.005;
+    return t + MIN(due, P.clock_sec || (live && (load || speed)) ? frac : MIN(5, 60 - m.tm_sec - 1 + frac)) + 0.005;
 }
 
 struct box shell_work(void) {
@@ -2359,17 +2516,35 @@ struct box shell_work(void) {
     return (struct box){ (int)roundf(l * D.s), (int)roundf(t * D.s), (int)roundf(r * D.s), (int)roundf(b * D.s) };
 }
 
+static void panel_place(void) {
+    if (P.panel == 2) {  // as long as what is in it
+        float w = 74 + (P.workspaces > 1 ? P.workspaces * 15 + 12 : 0) + tray(NULL, R(0, 0, 0, 0), false) +
+            text_w(F_MED, 13, sfmt("%s   %s", date_str(0), time_str(P.clock_sec))) + 34;
+        w = MIN(ceilf(w / 8) * 8, SW - 16);
+        surf_place(panel, (SW - w) / 2, 8, w, 34);
+    } else if (P.panel == 1) surf_place(panel, 0, P.panel_side ? 0 : SH - 46, SW, 46);
+    else if (P.panel == 3) surf_place(panel, P.panel_side ? SW - 60 : 0, 0, 60, SH);
+    else surf_place(panel, 0, 0, SW, bar_h());
+}
+
+void parts_touch(void) {
+    if (!panel) return;
+    if (P.panel == 2 && panel->on) panel_place();
+    surf_touch(panel);
+    if (pop->on && pop_kind != POP_LAUNCH) {
+        if (pop_kind != POP_CAL) pop_place();
+        surf_touch(pop);
+    }
+    static const u8 W[] = { W_PLAYER, W_BATTERY, W_CLIPS };
+    for (int i = 0; i < LEN(W); i++)
+        if (wid[W[i]]->on) surf_touch(wid[W[i]]);
+}
+
 void shell_layout(void) {
     if (!panel) return;
     SW = D.w / D.s;
     SH = D.h / D.s;
-    float isl = 400 + (P.workspaces - 4) * 15 + (P.clock_sec ? 20 : 0) + 28 * (!!cameras_on + !!mics_on);
-    switch (P.panel) {
-    case 1: surf_place(panel, 0, P.panel_side ? 0 : SH - 46, SW, 46); break;
-    case 2: surf_place(panel, (SW - isl) / 2, 8, isl, 34); break;
-    case 3: surf_place(panel, P.panel_side ? SW - 60 : 0, 0, 60, SH); break;
-    default: surf_place(panel, 0, 0, SW, bar_h());
-    }
+    panel_place();
     if (!di) icons_read();
     struct box a = shell_work();
     float h = (a.y1 - a.y0) / D.s - 20;
@@ -2393,7 +2568,7 @@ void shell_init(void) {
     SW = D.w / D.s;
     SH = D.h / D.s;
     icons_s = surf_new("icons", Z_DESKTOP, icons_frame, NULL);
-    for (int i = 0; i < 6; i++) wid[i] = surf_new(WID[i].id, Z_WIDGET, widget_frame, (void *)(long)i);
+    for (int i = 0; i < NWIDGETS; i++) wid[i] = surf_new(WID[i].id, Z_WIDGET, widget_frame, (void *)(long)i);
     snapv = surf_new("snap", Z_PANEL - 1, snap_frame, NULL);
     panel = surf_new("panel", Z_PANEL, panel_frame, NULL);
     dock = surf_new("dock", Z_DOCK, dock_frame, NULL);
@@ -2418,7 +2593,11 @@ void shell_init(void) {
 
 void shell_news(void) {
     folder_news(eye);
+    power_read();
     if (wid[W_NOTE]->on) surf_touch(wid[W_NOTE]);
+    if (wid[W_WORLD]->on) surf_touch(wid[W_WORLD]);
+    if (wid[W_WATER]->on) surf_touch(wid[W_WATER]);
+    if (wid[W_TASKS]->on) surf_touch(wid[W_TASKS]);
     D.tick = MIN(D.tick, D.t + 0.1);  // not at once: whoever unpacks an archive on the desktop makes many changes
 }
 
@@ -2429,7 +2608,10 @@ void shell_start(void) {
     if (eye >= 0) {  // the notes for the widget; alarms and reminders
         folder_eye(eye, sfmt("%s/Documents/Notes", home_dir()));
         folder_eye(eye, sfmt("%s/.config/aura", home_dir()));
+        folder_eye(eye, "/run");  // the battery and the lid
     }
+    clips_load();
+    power_read();
     struct vx_hotplug a = { 0 }, b = { .block = 1 };
     shell_hotplug(&a, &b);
 }

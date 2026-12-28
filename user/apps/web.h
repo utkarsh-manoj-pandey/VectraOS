@@ -82,6 +82,16 @@ const char *attr(const struct node *n, const char *name);   // NULL when missing
 struct node *next_node(struct node *n, struct node *root);  // the whole tree below root, in the order of the text
 // looks for <meta charset> as well; malloc'ed
 char *to_utf8(const char *s, size_t n, const char *charset, const char *type, size_t *out);
+// codepage.c: letters with one byte
+u32 cp_char(int cp, u8 c);  // cp: 1252, 1251, 437, 28592 ...; 0: there is none
+bool cp_known(int cp);
+// fonts whose letters are signs: Symbol, Wingdings and the like; 0: no such font. What the letter c (up to 255) shows
+// there, 0: not known (pdffont.c)
+int sign_font(const char *name);
+u32 sign_of(int font, u32 c);
+int cp_of(const char *charset);                    // "iso-8859-2"; 0: not known
+int cp_of_font(int set);                           // 204: 1251
+char *cp_text(int cp, const void *p, int n);       // malloc'ed
 int html_entity(const char *s, int n, u32 cp[2]);  // "&amp;…": bytes used, 0 when it is none
 enum { NF_OPEN = 1, NF_HOVER = 2, NF_VISITED = 4 };
 

@@ -241,13 +241,7 @@ static void grow(struct obj *o) {
         o->h = o->t->height;
         return;
     }
-    if (o->fit != FIT_GROW || o->kind != OB_BOX || !o->t) return;
-    struct rect q = shape_inner(o);
-    text_place(o);
-    float need = MAX(o->t->height + o->mt + o->mb, 8), h = q.h > 1 ? o->h * need / q.h : need, was = o->h;
-    o->h = h;
-    if (o->va == VA_M) o->y -= (h - was) / 2;
-    else if (o->va == VA_B) o->y -= h - was;
+    obj_grow(o, 0);
 }
 
 static void tidy_text(struct rdoc *t) {  // pasted tables and pictures have no place in a text box
@@ -523,12 +517,10 @@ static struct pict *read_pict(const char *p) {
 }
 
 static void crop_to(struct obj *o) {
-    float a = (float)o->pic->im->w / o->pic->im->h, b = o->w / MAX(o->h, 1);
+    float a = (float)o->pic->w / o->pic->h, b = o->w / MAX(o->h, 1);
     memset(o->crop, 0, sizeof(o->crop));
     if (a > b) o->crop[0] = o->crop[2] = (1 - b / a) / 2;
     else o->crop[1] = o->crop[3] = (1 - a / b) / 2;
-    image_free(o->cut);
-    o->cut = NULL;
 }
 
 // into the chosen picture or place, else into an empty place, else as a new object
@@ -552,7 +544,7 @@ static void put_pict(struct pict *p) {
     struct obj *o = obj_new(OB_PIC);
     o->pic = p;
     o->lw = 0;
-    float w = p->im->w * 0.75f, h = p->im->h * 0.75f, q = MIN(1, MIN(d->w * 0.62f / w, d->h * 0.62f / h));
+    float w = p->w * 0.75f, h = p->h * 0.75f, q = MIN(1, MIN(d->w * 0.62f / w, d->h * 0.62f / h));
     o->w = w * q;
     o->h = h * q;
     o->x = (d->w - o->w) / 2;
@@ -590,8 +582,9 @@ static struct office of = { .app = "slides",
     .title = "Slides",
     .what = "presentation",
     .ext = "pptx",
-    .reads = "pptx potx ppsx pptm",
-    .writes = "pptx",
+    .reads = "pptx potx ppsx pptm odp otp ppt pps pot",
+    .writes = "pptx odp",
+    .kinds = "pptx PowerPoint slides|odp OpenDocument slides|pdf PDF document",
     .tmpl = template_name,
     .ratio = 0.5625f,
     .preview = preview,
@@ -786,7 +779,8 @@ static void paste(struct ui *u) {
         free(k);
     }
     if (!q) {
-        if (*t == '/' && !strchr(t, '\n') && ext_in(t, "png jpg jpeg gif bmp") && !access(t, R_OK)) {
+        if (*t == '/' && !strchr(t, '\n') && ext_in(t, "png jpg jpeg jfif gif bmp webp tif tiff ico svg wmf emf") &&
+            !access(t, R_OK)) {
             struct pict *p = read_pict(t);
             if (p) put_pict(p);
             return;
@@ -1032,8 +1026,6 @@ static void delete_objs(void) {  // a used place becomes empty again, an empty o
                 o = own_obj(d, d->cur, i);
                 pict_free(o->pic);
                 o->pic = NULL;
-                image_free(o->cut);
-                o->cut = NULL;
                 o->kind = OB_BOX;
                 memset(o->crop, 0, sizeof(o->crop));
                 continue;
@@ -1282,7 +1274,9 @@ static void do_it(struct ui *u, int x) {
         type_end(pick[0]);
         break;
     }
-    case X_PIC: of_pick(PICK_PICTURE, "Insert a picture", "png jpg jpeg gif bmp"); break;
+    case X_PIC:
+        of_pick(PICK_PICTURE, "Insert a picture", "png jpg jpeg jfif gif bmp webp tif tiff ico svg wmf emf");
+        break;
     case X_LINK: open_link(u); break;
     case X_NOTES: notes_on = !notes_on; break;
     case X_PANEL: panel = !panel; break;
@@ -1699,8 +1693,6 @@ static void drag(struct ui *u, float mx, float my) {
         *o->preset = *o->adjs = 0;
         o->frev = 0;
         o->fw = 0;
-        image_free(o->cut);
-        o->cut = NULL;
         break;
     }
     case DO_TURN: {
@@ -1733,7 +1725,7 @@ static void click(struct ui *u, float mx, float my) {  // the mouse was pressed 
         return;
     }
     if (o->role == RO_PIC && !o->pic) {
-        of_pick(PICK_PICTURE, "Choose a picture", "png jpg jpeg gif bmp");
+        of_pick(PICK_PICTURE, "Choose a picture", "png jpg jpeg jfif gif bmp webp tif tiff ico svg wmf emf");
         return;
     }
     if (!texty(o) || !(G.was || obj_empty(o))) return;
@@ -2096,8 +2088,8 @@ static void slide_view(struct ui *u, struct rect r) {
     float sc = u->c->s, fit = MAX(0.05f, MIN((r.w - 48) / d->w, (r.h - 44) / d->h));
     bool over = inside(r, u->mx, u->my) && u->layer >= u->top_layer;
     if (over && u->wheel && u->mods & M_CTRL && Z > 0) {
-        set_zoom((zoom > 0 ? zoom : fit) * (u->wheel < 0 ? 1.12f : 1 / 1.12f), r, u->mx, u->my);
-        u->wheel = 0;
+        int n = wheel_steps(u, 1);
+        if (n) set_zoom((zoom > 0 ? zoom : fit) * powf(1.12f, -n), r, u->mx, u->my);
     }
     Z = zoom > 0 ? zoom : fit;
     float w = d->w * Z, h = d->h * Z;
@@ -2108,9 +2100,10 @@ static void slide_view(struct ui *u, struct rect r) {
             cy += (side ? 0 : u->wheel) * 50 / Z;
         } else if (u->wheel) {
             static double last;
-            if (u->t - last > 0.12) {
+            int n = wheel_steps(u, 1);
+            if (n && u->t - last > 0.12) {
                 last = u->t;
-                go_to(d->cur + (u->wheel > 0 ? 1 : -1));
+                go_to(d->cur + (n > 0 ? 1 : -1));
                 u->again = true;
             }
         }
@@ -2556,14 +2549,16 @@ static void set_fill(color c, bool second, u64 tag) {
 }
 
 // the tools change E; with several objects the others get the same change
-static void text_tools(struct ui *u, struct rect *b) {
+static void text_tools(struct ui *u, struct ribbon *rb) {
     struct rdoc *t = E->t;
     struct cattr a = rd_look(t);
     struct rpos f = t->a.p < t->c.p ? t->a : t->c;
     struct pattr p = t->p[f.p]->a;
     char font[48];
     snprintf(font, sizeof(font), "%s", t->font[a.font]);
-    if (!rich_tools(u, b, t, false)) return;
+    bool used = rb_font(rb, t);
+    used |= rb_para(rb, t, false);
+    if (!used) return;
     bool many = !typing;
     struct cattr n = rd_look(t);
     struct pattr q = t->p[MIN(f.p, t->np - 1)]->a;
@@ -2602,40 +2597,27 @@ static void text_tools(struct ui *u, struct rect *b) {
     }
 }
 
-static void toolbar(struct ui *u, struct rect b) {
-    fill(u->c, b, T.side);
-    fill(u->c, R(b.x, b.y + b.h - 1, b.w, 1), T.line);
-    b = inset2(b, 8, 0);
-    struct rect right = cut_right(&b, 62);
-    color c;
-    if (tool(u, &b, "plus", "New slide (Ctrl+M)", false)) do_it(u, X_SLIDE);
-    {
-        struct rect k = center(cut_left(&b, 18), 18, 29);
-        if (icon_button(u, k, "chevron-down", "New slide with another layout", 0)) menu_open(u, "layouts");
+// one design as a small picture; NAME gets what it is called
+static struct image *design_shot(int i, float w, float h, char name[40]) {
+    struct deck *q = deck_new(i);
+    snprintf(name, 40, "%s", q->dz->name);
+    struct obj *o = own_obj(q, 0, 0);
+    rd_insert(o->t, name, -1);
+    rd_ready(o->t);
+    struct image *m = image_new(w, h);
+    if (m) {
+        struct canvas cv = image_canvas(m, 1);
+        clear(&cv, RGB(0xFFFFFF));
+        slide_draw(&cv, q, q->s[0], 0, 0, MAX(w / q->w, h / q->h), 0, NULL);
     }
-    int m = menu(u, "layouts", LAYOUTS());
-    if (m >= 0) {
-        new_slide(m);
-        O->take_focus = true;
-        where = ON_SLIDE;
-    }
-    tool_gap(u, &b);
-    if (tool(u, &b, "text", "Text", false)) do_it(u, X_TEXT);
-    if (tool(u, &b, "shapes", "Shape", shapes_open)) {
-        shapes_open = true;
-        shapes_at = R(b.x - 31, b.y, 31, b.h);
-        u->again = true;
-    }
-    if (tool(u, &b, "line", "Line", false)) menu_open(u, "lines");
-    if (tool(u, &b, "image", "Picture", false)) do_it(u, X_PIC);
-    if (tool(u, &b, "table", "Table", grid_open)) {
-        grid_open = true;
-        grid_at = R(b.x - 31, b.y, 31, b.h);
-        u->again = true;
-    }
-    if (tool(u, &b, "chart", "Chart", false)) menu_open(u, "charts");
-    tool_gap(u, &b);
-    m = menu(u, "lines",
+    deck_free(q);
+    return m;
+}
+
+static void shot_of(struct ui *u, struct rect k, struct image *m, bool on, int hit);
+
+static void insert_menus(struct ui *u) {
+    int m = menu(u, "lines",
         "line:Line|arrow-right:Arrow|Double arrow|elbow:Elbow|Elbow with an arrow|curve:Curve|Curve with an arrow");
     if (m >= 0) {
         static const u8 K[][3] = { { 0, 0, 0 }, { 0, 0, 1 }, { 0, 1, 1 }, { 1, 0, 0 }, { 1, 0, 1 }, { 2, 0, 0 },
@@ -2667,26 +2649,55 @@ static void toolbar(struct ui *u, struct rect b) {
         settle(o);
         data_open = true;
     }
-    if (npick) {
-        bool box = false, lined = false;
-        const struct obj *f = NULL, *l = NULL;
-        SEEN(o) {
-            if (o->kind == OB_BOX) {
-                box = true;
-                if (!f) f = o;
-            }
-            if (o->kind != OB_TABLE && o->kind != OB_CHART) {
-                lined = true;
-                if (!l) l = o;
-            }
+}
+
+static void put_in(struct ribbon *rb, bool all) {  // what can stand on a slide
+    struct ui *u = rb->u;
+    if (rb_big(rb, "text", "Text", "A box to write in", 0)) do_it(u, X_TEXT);
+    float x = rb->x;
+    if (rb_big(rb, "shapes", "Shape", "Rectangles, circles, arrows, stars …", shapes_open ? B_ON : 0)) {
+        shapes_open = true;
+        shapes_at = R(x + 4, rb->in.y, 48, 62);
+        u->again = true;
+    }
+    if (rb_big(rb, "image", "Picture", "From a file", 0)) do_it(u, X_PIC);
+    if (!all) return;
+    if (rb_big(rb, "line", "Line", "Lines, arrows and curves", 0)) menu_open(u, "lines");
+    x = rb->x;
+    if (rb_big(rb, "table", "Table", "Rows and columns", grid_open ? B_ON : 0)) {
+        grid_open = true;
+        grid_at = R(x + 4, rb->in.y, 48, 62);
+        u->again = true;
+    }
+    if (rb_big(rb, "chart", "Chart", "Columns, lines, pies …", 0)) menu_open(u, "charts");
+}
+
+// the colours of the chosen objects and how they lie
+static void format_group(struct ribbon *rb) {
+    struct ui *u = rb->u;
+    color c;
+    bool box = false, lined = false;
+    const struct obj *f = NULL, *l = NULL;
+    SEEN(o) {
+        if (o->kind == OB_BOX) {
+            box = true;
+            if (!f) f = o;
         }
-        if (E && f && ek == pick[0]) f = E;
-        if (box && color_tool(u, &b, "bucket", "Fill", "fill", f->fill, "No fill", &c)) {
+        if (o->kind != OB_TABLE && o->kind != OB_CHART) {
+            lined = true;
+            if (!l) l = o;
+        }
+    }
+    if (E && f && ek == pick[0]) f = E;
+    bool cell = E && typing && E->kind == OB_TABLE;
+    if (box || lined || cell) {
+        struct rect q = rb_space(rb, 66), r1 = cut_top(&q, 29), r2 = q;
+        if (box && color_tool(u, &r1, "bucket", "Fill", "fill", f->fill, "No fill", &c)) {
             set_fill(c, false, 0);
             O->take_focus = true;
         }
         if (lined &&
-            color_tool(u, &b, "edit", l->kind == OB_LINE ? "Colour of the line" : "Outline", "outline", l->line,
+            color_tool(u, &r1, "edit", l->kind == OB_LINE ? "Colour of the line" : "Outline", "outline", l->line,
                 l->kind == OB_LINE ? NULL : "No line", &c)) {
             change(0);
             EACH(o) if (o->kind != OB_TABLE && o->kind != OB_CHART) {
@@ -2695,37 +2706,190 @@ static void toolbar(struct ui *u, struct rect b) {
             }
             O->take_focus = true;
         }
-        if (E && typing && E->kind == OB_TABLE) {
-            if (color_tool(u, &b, "table", "Colour of the cell", "cell", E->t->p[E->t->c.p]->a.shade, "None", &c))
-                table_do(u, RT_SHADE, c);
-        }
-        if (tool(u, &b, "layers", "Order, align, group", false)) menu_open(u, "arrange");
-        static char it[700];
-        bool grp = false;
-        SEEN(o) grp |= o->grp != 0;
-        int n;
-        struct unit *v = units(&n);
-        free(v);
-        snprintf(it, sizeof(it),
-            "arrow-up:Bring to front\tCtrl+Shift+]|Forward\tCtrl+]|Backward\tCtrl+[|arrow-down:Send to back\tCtrl+Shift+[|-|align-left:Align left|align-center:Align in the middle|align-right:Align right|align-top:Align at the top|align-middle:Align half way up|align-bottom:Align at the bottom|%sSame gaps across|%sSame gaps down|-|%sGroup\tCtrl+G|%sUngroup\tCtrl+Shift+G|-|flip:Mirror left and right|Mirror top and bottom|rotate:Turn by 90°",
-            n > 2 ? "" : "!", n > 2 ? "" : "!", npick > 1 ? "" : "!", grp ? "" : "!");
-        static const int A[] = { X_FRONT, X_FORWARD, X_BACKWARD, X_BACK, 0, X_AL_L, X_AL_C, X_AL_R, X_AL_T, X_AL_M,
-            X_AL_B, X_SPREAD_X, X_SPREAD_Y, 0, X_GROUP, X_UNGROUP, 0, X_FLIP_X, X_FLIP_Y, X_TURN };
-        m = menu(u, "arrange", it);
-        if (m >= 0) {
-            do_it(u, A[m]);
-            O->take_focus = true;
-        }
-        tool_gap(u, &b);
+        if (cell && color_tool(u, &r2, "table", "Colour of the cell", "cell", E->t->p[E->t->c.p]->a.shade, "None", &c))
+            table_do(u, RT_SHADE, c);
+        rb_name(rb, "Colours");
     }
-    if (E && !G.mode) text_tools(u, &b);
-    if (tool(u, &right, "search", "Find and replace (Ctrl+F)", finding)) {
-        if (finding) {
-            finding = false;
-            O->take_focus = true;
-        } else do_it(u, X_FIND);
+    int m = rb_lines(rb, 112, "arrow-up:To the front|arrow-down:To the back|trash:Delete");
+    if (m >= 0) do_it(u, (int[]){ X_FRONT, X_BACK, X_DEL }[m]), O->take_focus = true;
+    if (rb_big(rb, "layers", "Arrange", "Order, align, group, mirror", 0)) menu_open(u, "arrange");
+    static char it[700];
+    bool grp = false;
+    SEEN(o) grp |= o->grp != 0;
+    int n;
+    struct unit *v = units(&n);
+    free(v);
+    snprintf(it, sizeof(it),
+        "arrow-up:Bring to front\tCtrl+Shift+]|Forward\tCtrl+]|Backward\tCtrl+[|arrow-down:Send to back\tCtrl+Shift+[|-|align-left:Align left|align-center:Align in the middle|align-right:Align right|align-top:Align at the top|align-middle:Align half way up|align-bottom:Align at the bottom|%sSame gaps across|%sSame gaps down|-|%sGroup\tCtrl+G|%sUngroup\tCtrl+Shift+G|-|flip:Mirror left and right|Mirror top and bottom|rotate:Turn by 90°",
+        n > 2 ? "" : "!", n > 2 ? "" : "!", npick > 1 ? "" : "!", grp ? "" : "!");
+    static const int A[] = { X_FRONT, X_FORWARD, X_BACKWARD, X_BACK, 0, X_AL_L, X_AL_C, X_AL_R, X_AL_T, X_AL_M, X_AL_B,
+        X_SPREAD_X, X_SPREAD_Y, 0, X_GROUP, X_UNGROUP, 0, X_FLIP_X, X_FLIP_Y, X_TURN };
+    m = menu(u, "arrange", it);
+    if (m >= 0) {
+        do_it(u, A[m]);
+        O->take_focus = true;
     }
-    if (tool(u, &right, "sliders", "Design and details", panel)) do_it(u, X_PANEL);
+    rb_name(rb, "Arrange");
+}
+
+static void ribbon(struct ui *u, struct rect *r) {
+    enum { HOME, INSERT, DESIGN, CHANGE, SHOW, VIEW };
+    static int at;
+    struct ribbon rb;
+    insert_menus(u);
+    int m = menu(u, "layouts", LAYOUTS());
+    if (m >= 0) {
+        new_slide(m);
+        O->take_focus = true;
+        where = ON_SLIDE;
+    }
+    if (!rb_begin(&rb, u, r, "Home|Insert|Design|Changes|Show|View", &at)) return;
+    switch (at) {
+    case HOME:
+        if (rb_big(&rb, "paste", "Paste", "Paste (Ctrl+V)", 0)) do_it(u, X_PASTE);
+        m = rb_lines(&rb, 92, "cut:Cut|copy:Copy|copy:Duplicate");
+        if (m >= 0) do_it(u, (int[]){ X_CUT, X_COPY, X_DUP }[m]);
+        rb_name(&rb, "Clipboard");
+        if (rb_big(&rb, "plus", "New slide", "Ctrl+M", 0)) do_it(u, X_SLIDE);
+        m = rb_lines(&rb, 116,
+            here()->hidden ? "layout:With layout…|eye-off:*Leave it out|trash:Delete slide"
+                           : "layout:With layout…|eye-off:Leave it out|trash:Delete slide");
+        if (m == 0) menu_open(u, "layouts");
+        else if (m == 1) do_it(u, X_HIDE);
+        else if (m == 2) {
+            where = ON_LIST;
+            do_it(u, X_DEL);
+        }
+        rb_name(&rb, "Slides");
+        if (E && !G.mode) text_tools(u, &rb);
+        if (npick) format_group(&rb);
+        put_in(&rb, false);
+        rb_name(&rb, "Insert");
+        m = rb_lines(&rb, 104, finding ? "search:*Find|check:Select all" : "search:Find|check:Select all");
+        if (m == 0 && finding) finding = false, O->take_focus = true;
+        else if (m == 0) do_it(u, X_FIND);
+        else if (m == 1) do_it(u, X_ALL);
+        rb_name(&rb, "Edit");
+        break;
+    case INSERT:
+        if (rb_big(&rb, "plus", "New slide", "Ctrl+M", 0)) do_it(u, X_SLIDE);
+        if (rb_big(&rb, "layout", "With\nlayout", "Title, two columns, picture …", 0)) menu_open(u, "layouts");
+        rb_name(&rb, "Slides");
+        put_in(&rb, true);
+        rb_name(&rb, "On the slide");
+        if (rb_big(&rb, "link", "Link", "To a web page or another slide (Ctrl+K)", npick || typing ? 0 : B_OFF))
+            do_it(u, X_LINK);
+        rb_name(&rb, "Links");
+        if (rb_big(&rb, "note", "Notes", "What you want to say; only you see it", notes_on ? B_ON : 0))
+            do_it(u, X_NOTES);
+        rb_name(&rb, "For you");
+        break;
+    case DESIGN: {
+        static struct image *dm[16];
+        static char names[16][40];
+        static float was;
+        float w = 96, h = 54, sc = u->c->s;
+        if (was != sc) {
+            was = sc;
+            for (int i = 0; i < 16; i++) {
+                image_free(dm[i]);
+                dm[i] = NULL;
+            }
+        }
+        for (int i = 0; i < ndesigns() && i < 16; i++) {
+            struct rect q = rb_space(&rb, w + 6), k = R(q.x + 3, q.y + 1, w, h);
+            if (!dm[i]) dm[i] = design_shot(i, w * sc, h * sc, names[i]);
+            NOTE("button\t%s", names[i]);
+            int hit = ui_hit(u, ui_id(u, "rb_design", i, 0), k);
+            shot_of(u, k, dm[i], !strcmp(names[i], d->dz->name), hit);
+            tooltip(u, k, names[i]);
+            if (hit & H_CLICK) {
+                change(0);
+                deck_design(d, design_new(i, d->w, d->h));
+                u->again = true;
+                seen_n = -1;
+            }
+        }
+        rb_name(&rb, "Designs");
+        if (rb_big(&rb, "bucket", "Background", "Colours, gradients, pictures, layouts, form of the slides",
+                panel && !tab ? B_ON : 0)) {
+            panel = !(panel && !tab);
+            tab = 0;
+        }
+        rb_name(&rb, "More");
+        break;
+    }
+    case CHANGE: {
+        struct slide *s = here();
+        static const char *const I[] = { "minus", "sun", "arrow-left", "columns", "zoom-in" };
+        int to = -1;
+        for (int i = 0; i < NTR; i++)
+            if (rb_big(&rb, I[i], i ? TRANS[i] : "At once", "How this slide appears", s->trans == i ? B_ON : 0)) to = i;
+        rb_name(&rb, "How the slide appears");
+        static const float SEC[] = { 0.3f, 0.6f, 1, 2 }, STAY[] = { 0, 3, 5, 10, 30 };
+        float sec = -1, stay = -1;
+        static char a[160], b[200];
+        snprintf(a, sizeof(a), "clock:%sQuick|clock:%sNormal|clock:%sSlow",
+            s->trans && s->tsec < 0.45f ? "*"
+                : s->trans              ? ""
+                                        : "!",
+            s->trans && s->tsec >= 0.45f && s->tsec < 0.9f ? "*"
+                : s->trans                                 ? ""
+                                                           : "!",
+            s->trans && s->tsec >= 0.9f ? "*"
+                : s->trans              ? ""
+                                        : "!");
+        m = rb_lines(&rb, 88, a);
+        if (m >= 0) sec = SEC[m];
+        rb_name(&rb, "Speed");
+        if (rb_big(&rb, "timer", s->stay > 0 ? sfmt("After\n%.4g s", s->stay) : "With a\nclick",
+                "When the next slide comes", 0))
+            menu_open(u, "stay");
+        int n = snprintf(b, sizeof(b), "%sWith a click", s->stay > 0 ? "" : "*");
+        for (int i = 1; i < 5; i++)
+            n += snprintf(
+                b + n, sizeof(b) - n, "|%sAfter %.0f seconds", fabsf(s->stay - STAY[i]) < 0.05f ? "*" : "", STAY[i]);
+        m = menu(u, "stay", b);
+        if (m >= 0) stay = STAY[m];
+        bool all = rb_big(&rb, "copy", "Same for\nall slides", "All slides appear like this one", 0);
+        rb_name(&rb, "Next slide");
+        if (to >= 0 || sec >= 0 || stay >= 0 || all) {
+            u8 tr = to >= 0 ? to : s->trans;
+            float se = sec >= 0 ? sec : s->tsec, st = stay >= 0 ? stay : s->stay;
+            change(0);
+            int k, *v = all_marked(&k);
+            for (int i = 0; i < (all ? d->ns : k); i++) {
+                struct slide *q = own_slide(d, all ? i : v[i]);
+                q->trans = tr;
+                q->tsec = se;
+                q->stay = st;
+            }
+            free(v);
+            if (all) say("All slides appear like this one", false);
+            u->again = true;
+        }
+        break;
+    }
+    case SHOW:
+        if (rb_big(&rb, "play", "From the\nbeginning", "F5", 0)) do_it(u, X_SHOW);
+        if (rb_big(&rb, "play", "From this\nslide", "Shift+F5", 0)) do_it(u, X_SHOW_HERE);
+        rb_name(&rb, "Start");
+        if (rb_big(&rb, "eye-off", "Leave it\nout", "This slide is not shown", here()->hidden ? B_ON : 0))
+            do_it(u, X_HIDE);
+        if (rb_big(&rb, "note", "Notes", "What you want to say", notes_on ? B_ON : 0)) do_it(u, X_NOTES);
+        rb_name(&rb, "Prepare");
+        if (rb_big(&rb, "download", "PDF", "Ctrl+P", 0)) do_it(u, X_PDF);
+        if (rb_big(&rb, "image", "Slide as\na picture", "PNG file", 0)) do_it(u, X_PNG);
+        rb_name(&rb, "Export");
+        break;
+    case VIEW:
+        if (rb_big(&rb, "sliders", "Details", "The panel at the right", panel ? B_ON : 0)) do_it(u, X_PANEL);
+        if (rb_big(&rb, "note", "Notes", "Below the slide", notes_on ? B_ON : 0)) do_it(u, X_NOTES);
+        if (rb_big(&rb, "fullscreen", "Full\nscreen", "F11", u->state & 4 ? B_ON : 0)) do_it(u, X_FULL);
+        rb_name(&rb, "Window");
+        break;
+    }
+    rb_end(&rb);
 }
 
 static void find_bar(struct ui *u, struct rect *r) {
@@ -2814,20 +2978,7 @@ static bool tab_design(struct ui *u, struct rect *c) {
     static char names[16][40];
     for (int i = 0; i < ndesigns(); i++) {
         struct rect k = R(c->x + i % 2 * (w + g), c->y + i / 2 * (h + g) + 2, w, h);
-        if (!dm[i]) {
-            struct deck *q = deck_new(i);
-            snprintf(names[i], sizeof(names[i]), "%s", q->dz->name);
-            struct obj *o = own_obj(q, 0, 0);
-            rd_insert(o->t, names[i], -1);
-            rd_ready(o->t);
-            dm[i] = image_new(w * sc, h * sc);
-            if (dm[i]) {
-                struct canvas cv = image_canvas(dm[i], 1);
-                clear(&cv, RGB(0xFFFFFF));
-                slide_draw(&cv, q, q->s[0], 0, 0, MAX(w * sc / q->w, h * sc / q->h), 0, NULL);
-            }
-            deck_free(q);
-        }
+        if (!dm[i]) { dm[i] = design_shot(i, w * sc, h * sc, names[i]); }
         int hit = ui_hit(u, ui_id(u, "design", i, 0), k);
         shot_of(u, k, dm[i], !strcmp(names[i], d->dz->name), hit);
         tooltip(u, k, names[i]);
@@ -2896,7 +3047,7 @@ static bool tab_design(struct ui *u, struct rect *c) {
         cut_left(&row, 4);
     }
     if (button(u, center(row, row.w, 30), row.w > 90 ? "image|Picture…" : "image|", 0))
-        of_pick(PICK_BACK, "Picture behind the slide", "png jpg jpeg gif bmp");
+        of_pick(PICK_BACK, "Picture behind the slide", "png jpg jpeg jfif gif bmp webp tif tiff ico svg wmf emf");
     cut_top(c, 6);
     l = cut_top(c, 30);
     row = cut_left(&l, (l.w - 8) / 2);
@@ -3215,8 +3366,6 @@ static bool tab_object(struct ui *u, struct rect *c) {
             EACH(p) if (p->pic) {
                 p->shape = form == 1 ? SH_ROUND : form ? SH_ELLIPSE : SH_RECT;
                 memcpy(p->adj, SHAPES[p->shape].a, sizeof(p->adj));
-                image_free(p->cut);
-                p->cut = NULL;
             }
             DONE
         }
@@ -3248,8 +3397,6 @@ static bool tab_object(struct ui *u, struct rect *c) {
                             p->h = h;
                         }
                         if (p->role) p->own = true;
-                        image_free(p->cut);
-                        p->cut = NULL;
                     }
                 }
                 DONE
@@ -3260,21 +3407,19 @@ static bool tab_object(struct ui *u, struct rect *c) {
         r = cut_left(&l, (l.w - 8) / 2);
         cut_left(&l, 8);
         if (button(u, r, "Other picture…", B_SMALL)) {
-            of_pick(PICK_PICTURE, "Choose a picture", "png jpg jpeg gif bmp");
+            of_pick(PICK_PICTURE, "Choose a picture", "png jpg jpeg jfif gif bmp webp tif tiff ico svg wmf emf");
             DONE
         }
         if (button(u, l, "Real shape", B_SMALL)) {
             change(0);
             EACH(p) if (p->pic) {
-                float mx = p->x + p->w / 2, my = p->y + p->h / 2, a = (float)p->pic->im->w / p->pic->im->h;
+                float mx = p->x + p->w / 2, my = p->y + p->h / 2, a = (float)p->pic->w / p->pic->h;
                 memset(p->crop, 0, sizeof(p->crop));
                 if (p->w / a <= p->h) p->h = p->w / a;
                 else p->w = p->h * a;
                 p->x = mx - p->w / 2;
                 p->y = my - p->h / 2;
                 if (p->role) p->own = true;
-                image_free(p->cut);
-                p->cut = NULL;
             }
             DONE
         }
@@ -3859,7 +4004,7 @@ static void frame(struct ui *u, void *data) {
     if (m >= 0 && m < LEN(FM)) do_it(u, FM[m]);
     if (O->start) of_start(u, r);
     else {
-        toolbar(u, cut_top(&r, 40));
+        ribbon(u, &r);
         if (finding) find_bar(u, &r);
         of_warn(u, &r);
         struct rect st = cut_bottom(&r, 26);
@@ -3948,6 +4093,11 @@ static void frame(struct ui *u, void *data) {
     }
     color_frame(u);
     of_end(u);
+}
+
+const struct office *office_slides(void) {
+    of.ntmpl = ntemplates();
+    return &of;
 }
 
 int app_slides(int c, char **v) {

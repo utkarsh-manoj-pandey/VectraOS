@@ -13,14 +13,13 @@ const color chart_colors[NPALETTE][8] = { // the first one: neighbours stay apar
 
 enum { MAXS = 32, MAXP = 2000 };
 
-// v[s * np + p], NAN = nothing; xs: the first series is the place on the x axis
+// v[s * np + p], NAN = nothing; x the same for the places on the x axis, NULL: 1, 2, 3
 struct cdata {
     int ns, np;
     char name[MAXS][60];
     char (*cat)[60];
-    double *v;
+    double *v, *x;
     char fmt[64];
-    bool xs;
 };
 
 static struct cdata D;
@@ -89,62 +88,346 @@ struct chart *chart_new(struct book *b, int sh, struct area g) {
     return k;
 }
 
+// ---- the series ----------------------------------------------------------------------------------------
+struct cset *cset_new(int n) {
+    struct cset *s = calloc(1, sizeof(*s) + n * sizeof(s->s[0]));
+    s->ref = 1;
+    s->n = n;
+    for (int i = 0; cset_ref(s, i); i++) cset_ref(s, i)->sh = -1;
+    return s;
+}
+
+void cset_drop(struct cset *s) {
+    if (s && !--s->ref) free(s);
+}
+
+struct cset *own_set(struct chart *k) {
+    if (k->set && k->set->ref > 1) {
+        size_t n = sizeof(struct cset) + k->set->n * sizeof(k->set->s[0]);
+        struct cset *s = malloc(n);
+        memcpy(s, k->set, n);
+        s->ref = 1;
+        k->set->ref--;
+        k->set = s;
+    }
+    return k->set;
+}
+
+struct cref *cset_ref(struct cset *s, int i) { return !i-- ? &s->cat : i < 3 * s->n ? &s->s[i / 3].at[i % 3] : NULL; }
+
+struct chart *chart_copy(const struct chart *k) {
+    struct chart *n = malloc(sizeof(*n));
+    *n = *k;
+    n->ref = 1;
+    if (n->set) n->set->ref++;
+    return n;
+}
+
+void chart_drop(struct chart *k) {
+    if (k && !--k->ref) {
+        cset_drop(k->set);
+        free(k);
+    }
+}
+
 static void one_line(char *s) {
     for (; *s; s++)
         if (*s == '\n' || *s == '\r' || *s == '\t') *s = ' ';
 }
 
-static bool collect(struct book *b, const struct chart *k) {
-    D.ns = D.np = 0;
-    D.xs = false;
-    *D.fmt = 0;
-    if (k->sh < 0 || k->sh >= b->ns) return false;
+static int wide(struct area g) { return g.c1 - g.c0 + 1; }
+static int tall(struct area g) { return g.r1 - g.r0 + 1; }
+static bool cells_at(struct book *b, struct cref *q) {  // only the used part; false: nothing there
+    if (q->sh < 0 || q->sh >= b->ns) return q->sh = -1, false;
+    q->g = area_clip(b->s[q->sh], q->g);
+    return wide(q->g) > 0 && tall(q->g) > 0 ? true : (q->sh = -1, false);
+}
+
+int chart_parts(struct book *b, const struct chart *k, struct cser **out, struct cref *cat) {
+    int n = 0;
+    *out = NULL;
+    cat->sh = -1;
+    if (k->set) {
+        struct cser *s = *out = malloc(k->set->n * sizeof(*s) + 1);
+        *cat = k->set->cat;
+        cells_at(b, cat);
+        for (int i = 0; i < k->set->n; i++) {
+            s[n] = k->set->s[i];
+            cells_at(b, &s[n].at[CR_X]);
+            if (cells_at(b, &s[n].at[CR_VAL])) n++;
+        }
+        return n;
+    }
+    if (k->sh < 0 || k->sh >= b->ns) return 0;
     struct area g = area_clip(b->s[k->sh], k->data);
-    int r0 = g.r0 + k->head_row, c0 = g.c0 + k->head_col, R = g.r1 - r0 + 1, C = g.c1 - c0 + 1;
-    if (R < 1 || C < 1) return false;
-    bool turn = k->by_row, scat = k->kind == CH_SCATTER;
-    struct ws *w = b->s[k->sh];
-    struct val v;
-    int ns = MIN(turn ? R : C, MAXS), all = turn ? C : R;
-    if (scat && k->head_col) { ns = MIN(ns + 1, MAXS); }
-    D.v = realloc(D.v, (size_t)ns * MIN(all, MAXP) * sizeof(double) + 8);
-    D.cat = realloc(D.cat, MIN(all, MAXP) * sizeof(*D.cat) + 8);
-    int np = 0;
-    for (int p = 0; p < all && np < MAXP; p++) {
-        int pr = turn ? 0 : r0 + p, pc = turn ? c0 + p : 0;
-        if (!turn && pr < w->nrow && w->row[pr] && (w->row[pr]->hidden || w->row[pr]->filtered)) continue;
-        if (turn && pc < w->ncol && w->col[pc].hidden) continue;
-        *D.cat[np] = 0;
-        if (turn ? k->head_row : k->head_col) {
-            cell_text(b, k->sh, turn ? g.r0 : pr, turn ? pc : g.c0, D.cat[np], 60, NULL, &v);
-            one_line(D.cat[np]);
-        } else snprintf(D.cat[np], 60, "%d", p + 1);
-        for (int s = 0; s < ns; s++) {
-            int o = scat && k->head_col ? s - 1 : s, r = turn ? r0 + o : pr, c = turn ? pc : c0 + o;
-            v = bk_val(b, k->sh, r, c);
-            D.v[s * MIN(all, MAXP) + np] = v.t == V_NUM ? v.n : NAN;
-            if (v.t == V_NUM && !*D.fmt && !(scat && !s)) {
-                const char *f = b->fmt[b->xf[xf_at(w, r, c)].fmt];
-                if (strcasecmp(f, "General")) snprintf(D.fmt, sizeof(D.fmt), "%s", f);
+    bool turn = k->by_row, cats = turn ? k->head_row : k->head_col, names = turn ? k->head_col : k->head_row;
+    int r0 = g.r0 + k->head_row, c0 = g.c0 + k->head_col, ns = turn ? g.r1 - r0 + 1 : g.c1 - c0 + 1;
+    if (g.r1 < r0 || g.c1 < c0) return 0;
+    int x = k->kind == CH_SCATTER && !cats && ns > 1;  // points: the first series is the place on the x axis
+    if (cats || x)
+        *cat = turn ? (struct cref){ k->sh, { x ? r0 : g.r0, c0, x ? r0 : g.r0, g.c1 } }
+                    : (struct cref){ k->sh, { r0, x ? c0 : g.c0, g.r1, x ? c0 : g.c0 } };
+    n = MIN(ns, 200) - x;
+    struct cser *s = *out = calloc(n, sizeof(*s));
+    for (int i = 0; i < n; i++) {
+        int r = r0 + i + x, c = c0 + i + x;
+        s[i].at[CR_VAL] =
+            turn ? (struct cref){ k->sh, { r, c0, r, g.c1 } } : (struct cref){ k->sh, { r0, c, g.r1, c } };
+        s[i].at[CR_NAME] = !names ? (struct cref){ -1 }
+            : turn                ? (struct cref){ k->sh, { r, g.c0, r, g.c0 } }
+                                  : (struct cref){ k->sh, { g.r0, c, g.r0, c } };
+        s[i].at[CR_X] = k->kind == CH_SCATTER ? *cat : (struct cref){ -1 };
+    }
+    return n;
+}
+
+void chart_name(struct book *b, const struct cser *s, int i, char o[60]) {
+    const struct cref *q = &s->at[CR_NAME];
+    *o = 0;
+    if (q->sh >= 0 && q->sh < b->ns)
+        for (int r = q->g.r0; r <= MIN(q->g.r1, q->g.r0 + 3); r++)
+            for (int c = q->g.c0; c <= MIN(q->g.c1, q->g.c0 + 3); c++) {
+                struct val v;
+                char t[60];
+                cell_text(b, q->sh, r, c, t, sizeof(t), NULL, &v);
+                int n = strlen(o);
+                if (*t) snprintf(o + n, 60 - n, "%s%s", n ? " " : "", t);
             }
+    else snprintf(o, 60, "%s", s->name);
+    one_line(o);
+    if (!*o) snprintf(o, 60, "Series %d", i + 1);
+}
+
+static bool nth(struct area g, int p, int *r, int *c) {
+    *r = g.r0 + p / wide(g);
+    *c = g.c0 + p % wide(g);
+    return p < (long)wide(g) * tall(g);
+}
+
+static void cat_name(struct book *b, const struct cref *q, bool turn, int np, int p,
+    char o[60]) {  // several columns of names: one after the other
+    struct area g = q->g;
+    int deep = turn ? tall(g) : wide(g), n = 0, r, c;
+    *o = 0;
+    if (deep > 1 && deep < 6 && (turn ? wide(g) : tall(g)) >= np) {
+        for (int i = 0; i < deep; i++) {
+            char t[60];
+            cell_text(b, q->sh, g.r0 + (turn ? i : p), g.c0 + (turn ? p : i), t, sizeof(t), NULL, NULL);
+            if (*t) n += snprintf(o + n, 60 - n, "%s%s", n ? " " : "", t);
+            if (n > 58) break;
+        }
+    } else if (nth(g, p, &r, &c)) cell_text(b, q->sh, r, c, o, 60, NULL, NULL);
+    one_line(o);
+}
+
+static bool collect(struct book *b, const struct chart *k) {
+    struct cser *s;
+    struct cref cat;
+    int all = 0, np = 0, r, c, ns = MIN(chart_parts(b, k, &s, &cat), MAXS);
+    bool xs = false;
+    D.ns = D.np = 0;
+    *D.fmt = 0;
+    for (int i = 0; i < ns; i++) {
+        struct area g = s[i].at[CR_VAL].g;
+        all = MAX(all, (int)MIN((long)wide(g) * tall(g), 1 << 20));
+        xs |= s[i].at[CR_X].sh >= 0;
+    }
+    if (!all) {
+        free(s);
+        return false;
+    }
+    int room = MIN(all, MAXP);
+    D.v = realloc(D.v, (size_t)ns * room * sizeof(double));
+    D.x = realloc(D.x, xs ? (size_t)ns * room * sizeof(double) : 1);
+    D.cat = realloc(D.cat, room * sizeof(*D.cat));
+    const struct cref *f = &s[0].at[CR_VAL];
+    struct ws *w = b->s[f->sh];
+    bool turn = tall(f->g) == 1 && wide(f->g) > 1;
+    for (int p = 0; p < all && np < MAXP; p++) {
+        if (nth(f->g, p, &r, &c)) {
+            if (!turn && r < w->nrow && w->row[r] && (w->row[r]->hidden || w->row[r]->filtered)) continue;
+            if (turn && c < w->ncol && w->col[c].hidden) continue;
+        }
+        if (cat.sh >= 0) cat_name(b, &cat, turn, all, p, D.cat[np]);
+        else snprintf(D.cat[np], 60, "%d", p + 1);
+        for (int i = 0; i < ns; i++) {
+            const struct cref *q = &s[i].at[CR_VAL], *x = &s[i].at[CR_X];
+            struct val v = { 0 };
+            if (nth(q->g, p, &r, &c)) {
+                v = bk_val(b, q->sh, r, c);
+                if (v.t == V_NUM && !*D.fmt) {
+                    const char *z = b->fmt[b->xf[xf_at(b->s[q->sh], r, c)].fmt];
+                    if (strcasecmp(z, "General")) snprintf(D.fmt, sizeof(D.fmt), "%s", z);
+                }
+            }
+            D.v[i * room + np] = v.t == V_NUM ? v.n : NAN;
+            if (!xs) continue;
+            v = (struct val){ .t = V_NUM, .n = p + 1 };
+            if (x->sh >= 0) v = nth(x->g, p, &r, &c) ? bk_val(b, x->sh, r, c) : (struct val){ 0 };
+            D.x[i * room + np] = v.t == V_NUM ? v.n : NAN;
         }
         np++;
     }
-    if (np < MIN(all, MAXP))
-        for (int s = 1; s < ns; s++) memmove(D.v + s * np, D.v + s * MIN(all, MAXP), np * sizeof(double));
-    for (int s = 0; s < ns; s++) {
-        int o = scat && k->head_col ? s - 1 : s;
-        *D.name[s] = 0;
-        if (turn ? k->head_col : k->head_row)
-            cell_text(b, k->sh, turn ? r0 + o : g.r0, turn ? g.c0 : c0 + o, D.name[s], 60, NULL, &v);
-        one_line(D.name[s]);
-        if (!*D.name[s]) snprintf(D.name[s], 60, "Series %d", s + 1);
+    for (int i = 1; i < ns && np < room; i++) {
+        memmove(D.v + i * np, D.v + i * room, np * sizeof(double));
+        if (xs) memmove(D.x + i * np, D.x + i * room, np * sizeof(double));
     }
+    if (!xs) {
+        free(D.x);
+        D.x = NULL;
+    }
+    for (int i = 0; i < ns; i++) chart_name(b, &s[i], i, D.name[i]);
+    free(s);
     D.ns = ns;
     D.np = np;
-    D.xs = scat && ns > 1;
-    if (scat && ns == 1) {}
     return np > 0;
+}
+
+// ---- other ways to say the same ------------------------------------------------------------------------------
+static bool is_at(const struct cref *q, int sh, int r0, int c0, int r1, int c1) {
+    return q->sh == sh && q->g.r0 == r0 && q->g.c0 == c0 && q->g.r1 == r1 && q->g.c1 == c1;
+}
+
+void chart_fit(struct book *b, struct chart *k) {
+    struct cset *s = k->set;
+    if (!s) return;
+    if (!s->n) {
+        cset_drop(s);
+        k->set = NULL;
+        return;
+    }
+    const struct cref *f = &s->s[0].at[CR_VAL];
+    struct area g = f->g;
+    k->sh = f->sh;
+    k->data = g;
+    bool scat = k->kind == CH_SCATTER, names = s->s[0].at[CR_NAME].sh >= 0,
+         ok = f->sh >= 0 && (wide(g) == 1 || tall(g) == 1);
+    struct cref cat = scat ? s->s[0].at[CR_X] : s->cat;
+    bool cats = cat.sh >= 0, turn = wide(g) > 1;
+    if (wide(g) == 1 && tall(g) == 1) turn = s->n > 1 ? s->s[1].at[CR_VAL].g.r0 != g.r0 : cats && cat.g.r0 != g.r0;
+    if (scat && !cats && s->n > 1) ok = false;  // the first series would become the places
+    if (cats)
+        ok &= turn ? is_at(&cat, f->sh, g.r0 - 1, g.c0, g.r0 - 1, g.c1)
+                   : is_at(&cat, f->sh, g.r0, g.c0 - 1, g.r1, g.c0 - 1);
+    for (int i = 0; i < s->n && ok; i++) {
+        const struct cser *q = &s->s[i];
+        const struct cref *n = &q->at[CR_NAME], *x = &q->at[CR_X];
+        ok &= turn ? is_at(&q->at[CR_VAL], f->sh, g.r0 + i, g.c0, g.r0 + i, g.c1)
+                   : is_at(&q->at[CR_VAL], f->sh, g.r0, g.c0 + i, g.r1, g.c0 + i);
+        if (names)
+            ok &= turn ? is_at(n, f->sh, g.r0 + i, g.c0 - 1, g.r0 + i, g.c0 - 1)
+                       : is_at(n, f->sh, g.r0 - 1, g.c0 + i, g.r0 - 1, g.c0 + i);
+        else ok &= n->sh < 0 && !*q->name;
+        if (scat && cats) ok &= is_at(x, cat.sh, cat.g.r0, cat.g.c0, cat.g.r1, cat.g.c1);
+        else ok &= x->sh < 0;
+    }
+    if (!ok) return;
+    int up = turn ? cats : names, left = turn ? names : cats;
+    k->data = turn ? (struct area){ g.r0 - up, g.c0 - left, g.r0 + s->n - 1, g.c1 }
+                   : (struct area){ g.r0 - up, g.c0 - left, g.r1, g.c0 + s->n - 1 };
+    k->head_row = up;
+    k->head_col = left;
+    k->by_row = turn;
+    cset_drop(s);
+    k->set = NULL;
+}
+
+bool chart_areas(
+    struct book *b, struct chart *k, int sh, const char *list) {  // the first area: the names, when it is one column
+    struct area g[MAXS];
+    int n = 0, at[MAXS];
+    while (*list) {
+        char t[200];
+        int l = 0;
+        for (bool q = false; list[l] && (q || !strchr(",;", list[l])); l++) q ^= list[l] == '\'';
+        while (l && *list == ' ') list++, l--;
+        snprintf(t, sizeof(t), "%.*s", l, list);
+        if (n == MAXS) return false;
+        at[n] = n ? at[n - 1] : sh;
+        if (!ref_area(b, t, &at[n], &g[n])) return false;
+        n++;
+        list += l + (list[l] != 0);
+    }
+    if (n < 2) return false;
+    bool turn = tall(g[0]) == 1 && wide(g[0]) > 1;
+    int len = 0, ns = 0, first = 1;
+    for (int i = 0; i < n; i++) {
+        struct area u = area_clip(b->s[at[i]], g[i]);
+        g[i] = (struct area){ g[i].r0, g[i].c0, MAX(g[i].r0, u.r1), MAX(g[i].c0, u.c1) };
+        len = MAX(len, turn ? wide(g[i]) : tall(g[i]));
+    }
+    bool cats = (turn ? tall(g[0]) : wide(g[0])) == 1, names = false;
+    if (!cats) first = 0;
+    for (int i = first; i < n; i++) {
+        ns += turn ? tall(g[i]) : wide(g[i]);
+        names |= texty(b, at[i], g[i].r0, g[i].c0);
+    }
+    if (ns > 200) return false;
+    struct cset *s = cset_new(ns);
+#define LESS(a, d)                                                \
+    (turn ? (struct area){ (a).r0, (a).c0 + (d), (a).r1, (a).c1 } \
+          : (struct area){ (a).r0 + (d), (a).c0, (a).r1, (a).c1 })
+    if (cats) s->cat = (struct cref){ at[0], LESS(g[0], names && (turn ? wide(g[0]) : tall(g[0])) == len) };
+    for (int i = first, j = 0; i < n; i++)
+        for (int m = 0; m < (turn ? tall(g[i]) : wide(g[i])); m++, j++) {
+            struct area a = turn ? (struct area){ g[i].r0 + m, g[i].c0, g[i].r0 + m, g[i].c1 }
+                                 : (struct area){ g[i].r0, g[i].c0 + m, g[i].r1, g[i].c0 + m };
+            if (names) s->s[j].at[CR_NAME] = (struct cref){ at[i], { a.r0, a.c0, a.r0, a.c0 } };
+            s->s[j].at[CR_VAL] = (struct cref){ at[i], LESS(a, names) };
+            if (k->kind == CH_SCATTER) s->s[j].at[CR_X] = s->cat;
+        }
+#undef LESS
+    k->set = s;
+    k->sh = at[first];
+    chart_fit(b, k);
+    return true;
+}
+
+void chart_where(struct book *b, const struct chart *k, int here, struct str *o) {
+    const struct cset *s = k->set;
+    if (!s) {
+        if (k->sh >= 0 && k->sh != here) put_sheet(o, b->s[k->sh]->name);
+        put(o, k->sh < 0 ? "deleted" : area_name(k->data), -1);
+        return;
+    }
+    int last = here;
+    struct area g = { 0 };
+    bool open = false;
+    for (int i = -1; i <= s->n; i++) {  // columns side by side are one area
+        struct cref q = i < 0 ? k->kind == CH_SCATTER ? s->s[0].at[CR_X] : s->cat
+            : i < s->n        ? s->s[i].at[CR_VAL]
+                              : (struct cref){ -1 };
+        const struct cref *n = i >= 0 && i < s->n ? &s->s[i].at[CR_NAME] : NULL;
+        if (n && n->sh == q.sh && q.sh >= 0) {
+            struct area z = { MIN(q.g.r0, n->g.r0), MIN(q.g.c0, n->g.c0), MAX(q.g.r1, n->g.r1), MAX(q.g.c1, n->g.c1) };
+            if ((long)wide(z) * tall(z) == (long)wide(q.g) * tall(q.g) + (long)wide(n->g) * tall(n->g)) q.g = z;
+        }
+        if (open && i > 0 && q.sh == last && q.g.r0 == g.r0 && q.g.r1 == g.r1 && q.g.c0 == g.c1 + 1 && tall(g) > 1) {
+            g.c1 = q.g.c1;
+            continue;
+        }
+        if (open) put(o, area_name(g), -1);
+        open = false;
+        if (q.sh < 0) continue;
+        if (o->n) put(o, ", ", 2);
+        if (q.sh != last && q.sh < b->ns) put_sheet(o, b->s[q.sh]->name);
+        last = q.sh;
+        g = q.g;
+        open = true;
+    }
+}
+
+void chart_colours(struct chart *k, const color *c) {
+    if (!c[0]) return;
+    for (int p = 0; p < NPALETTE; p++) {
+        bool same = true;
+        for (int i = 0; i < 8; i++) same &= !c[i] || (c[i] & 0xFFFFFF) == (chart_colors[p][i] & 0xFFFFFF);
+        if (same) {
+            k->palette = p;
+            return;
+        }
+    }
+    for (int i = 0; i < 8; i++) k->own[i] = c[i] ? RGB(c[i] & 0xFFFFFF) : chart_colors[0][i];
 }
 
 static double round_step(double span, int want) {
@@ -381,21 +664,26 @@ static void round_chart(const struct look *l, const struct chart *k, struct rect
 
 static void axis_chart(const struct look *l, const struct chart *k, struct rect r, struct tipq *t) {
     struct canvas *c = l->c;
-    int s0 = D.xs, ns = D.ns, np = D.np, kind = k->kind;
+    int ns = D.ns, np = D.np, kind = k->kind;
     float z = l->z, fs = l->fs;
     bool scat = kind == CH_SCATTER, bars = kind == CH_COLUMN || kind == CH_BAR, flat = kind == CH_BAR,
          stack = k->stacked && (bars || kind == CH_AREA) && ns > 1;
+    u32 lined = (bars && !flat) || kind == CH_AREA ? k->lined : 0;  // these series are lines
     double lo = 0, hi = 0, xl = INFINITY, xh = -INFINITY;
     bool any = false;
     double lo2 = INFINITY, hi2 = -INFINITY;
 #define AT(s, p) D.v[(s) * np + (p)]
     for (int p = 0; p < np; p++) {
         double up = 0, dn = 0;
-        for (int s = s0; s < ns; s++) {
-            double v = AT(s, p);
-            if (isnan(v)) continue;
+        for (int s = 0; s < ns; s++) {
+            double v = AT(s, p), x = !scat ? 0 : D.x ? D.x[s * np + p] : p + 1;
+            if (isnan(v) || isnan(x)) continue;
             any = true;
-            if (stack) {
+            if (scat) {
+                xl = MIN(xl, x);
+                xh = MAX(xh, x);
+            }
+            if (stack && !(lined >> s & 1)) {
                 if (v > 0) up += v;
                 else dn += v;
             } else {
@@ -406,13 +694,6 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
         if (stack) {
             lo2 = MIN(lo2, dn);
             hi2 = MAX(hi2, up);
-        }
-        if (scat) {
-            double x = D.xs ? AT(0, p) : p + 1;
-            if (!isnan(x)) {
-                xl = MIN(xl, x);
-                xh = MAX(xh, x);
-            }
         }
     }
     if (!any || (scat && !(xl <= xh))) {
@@ -496,22 +777,22 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
             }
         snprintf(D.fmt, sizeof(D.fmt), "%s", keep);
         float best = 14 * z;
-        for (int s = s0; s < ns; s++)
+        for (int s = 0; s < ns; s++)
             for (int p = 0; p < np; p++) {
-                double x = D.xs ? AT(0, p) : p + 1, y = AT(s, p);
+                double x = D.x ? D.x[s * np + p] : p + 1, y = AT(s, p);
                 if (isnan(x) || isnan(y)) continue;
                 float a = pl.x + (x - xl) / (xh - xl) * pl.w, e = VY(y);
                 if (t->on) {
                     float d = hypotf(a - t->mx, e - t->my);
                     if (d < best) {
                         best = d;
-                        found(t, center(R(a, e, 0, 0), 8 * z, 8 * z), ns - s0 > 1 ? D.name[s] : "",
+                        found(t, center(R(a, e, 0, 0), 8 * z, 8 * z), ns > 1 ? D.name[s] : "",
                             sfmt("%s, %s", num_str(x), exact(y)));
                     }
                     continue;
                 }
                 disc(c, a, e, 4.2f * z, l->paper);
-                disc(c, a, e, 3.2f * z, hue(l, s - s0));
+                disc(c, a, e, 3.2f * z, hue(l, s));
             }
         return;
     }
@@ -553,7 +834,9 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
         return;
     }
     if (bars) {
-        int groups = stack ? 1 : ns;
+        int own = 0, nth_[MAXS];
+        for (int s = 0; s < ns; s++) nth_[s] = lined >> s & 1 ? 0 : own++;
+        int groups = stack || !own ? 1 : own;
         float gap = 1.5f * z, bw = MIN((slot * 0.78f - gap * (groups - 1)) / groups, 24 * z * (t->wide ? 1.7f : 0.9f));
         if (bw < 1) {
             bw = MAX(slot * 0.8f / groups, 0.3f);
@@ -567,12 +850,19 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
             if (stack)
                 for (int s = 0; s < ns; s++) {
                     double v = AT(s, p);
+                    if (lined >> s & 1) continue;
                     if (v > 0) lastup = s;
                     if (v < 0) lastdn = s;
                 }
             for (int s = 0; s < ns; s++) {
                 double v = AT(s, p);
                 if (isnan(v)) continue;
+                if (lined >> s & 1) {
+                    float x = first + (p + 0.5f) * slot, y = VY(v);
+                    if (t->on && hypotf(t->mx - x, t->my - y) < 9 * z)
+                        found(t, center(R(x, y, 0, 0), 8 * z, 8 * z), sfmt("%s, %s", D.cat[p], D.name[s]), exact(v));
+                    continue;
+                }
                 double from = 0, to = v;
                 if (stack) {
                     from = v >= 0 ? up : dn;
@@ -580,7 +870,7 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
                     if (v >= 0) up = to;
                     else dn = to;
                 }
-                float a = VY(from), e = VY(to), o = at + (stack ? 0 : s * (bw + gap));
+                float a = VY(from), e = VY(to), o = at + (stack ? 0 : nth_[s] * (bw + gap));
                 struct rect q = flat ? R(MIN(a, e), o, fabsf(e - a), bw) : R(o, MIN(a, e), bw, fabsf(e - a));
                 bool tip = !stack || s == (v >= 0 ? lastup : lastdn);
                 if (stack && !tip) {
@@ -623,13 +913,15 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
                         v >= 0 ? q.y - line_h(F_REG, fs) - 1.5f * z : q.y + q.h + 1.5f * z, x, l->ink);
             }
         }
-        return;
+        if (!lined || t->on) return;
     }
     double *base = calloc(np, sizeof(double));
     for (int s = 0; s < ns; s++) {
+        bool plain = lined >> s & 1, on = stack && !plain;
+        if (bars && !plain) continue;
         const double *raw = &AT(s, 0);
         double *v = malloc(np * sizeof(*v));
-        for (int p = 0; p < np; p++) v[p] = stack ? base[p] + (isnan(raw[p]) ? 0 : raw[p]) : raw[p];
+        for (int p = 0; p < np; p++) v[p] = on ? base[p] + (isnan(raw[p]) ? 0 : raw[p]) : raw[p];
         color col = hue(l, s);
 #define PX(p) (first + ((p) + 0.5f) * slot)
 #define TO(p)                                                                                 \
@@ -645,18 +937,18 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
             int a = p;
             while (p < np && !isnan(v[p])) p++;
             if (a == p) break;
-            if (kind == CH_AREA && p - a > 1) {
+            if (kind == CH_AREA && !plain && p - a > 1) {
                 p_begin(c);
                 p_move(PX(a), VY(v[a]));
                 for (int i = a + 1; i < p; i++) TO(i);
-                if (stack)
+                if (on)
                     for (int i = p - 1; i >= a; i--) p_line(PX(i), VY(base[i]));
                 else {
                     p_line(PX(p - 1), VY(MAX(lo, MIN(hi, 0))));
                     p_line(PX(a), VY(MAX(lo, MIN(hi, 0))));
                 }
                 p_close();
-                p_fill(alpha(col, stack ? 0.45f : 0.12f));
+                p_fill(alpha(col, on ? 0.45f : 0.12f));
             }
             if (p - a > 1) {
                 p_begin(c);
@@ -666,7 +958,7 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
             }
             if (np <= 14 || p - a == 1)
                 for (int i = a; i < p; i++) {
-                    if (kind == CH_AREA && p - a > 1) break;
+                    if (kind == CH_AREA && !plain && p - a > 1) break;
                     disc(c, PX(i), VY(v[i]), 4.4f * z, l->paper);
                     disc(c, PX(i), VY(v[i]), 3 * z, col);
                 }
@@ -680,7 +972,7 @@ static void axis_chart(const struct look *l, const struct chart *k, struct rect 
                     text(c, F_REG, fs, a, VY(v[p]) - line_h(F_REG, fs) - 5 * z, x, l->ink);
                 }
         }
-        if (stack) memcpy(base, v, np * sizeof(*v));
+        if (on) memcpy(base, v, np * sizeof(*v));
         free(v);
     }
     free(base);
@@ -709,21 +1001,21 @@ static void whole(struct canvas *c, struct book *b, const struct chart *k, struc
         goto done;
     }
     bool rounds = k->kind == CH_PIE || k->kind == CH_DONUT;
-    int s0 = D.xs, n = D.ns - s0;
+    int n = D.ns;
     if (k->legend && !rounds && n > 1) {
         float x = r.x, y = r.y, lh = l.fs * 1.7f;
         for (int i = 0; i < n; i++) {
-            float w = MIN(text_w(F_REG, l.fs, D.name[i + s0]) + 23 * z, r.w);
+            float w = MIN(text_w(F_REG, l.fs, D.name[i]) + 23 * z, r.w);
             if (x + w > r.x + r.w + 12 * z && x > r.x) {
                 x = r.x;
                 y += lh;
                 if (y - r.y > lh * 2.5f) break;
             }
             if (c) {
-                if (k->kind == CH_LINE || k->kind == CH_AREA)
+                if (k->kind == CH_LINE || k->kind == CH_AREA || (k->kind == CH_COLUMN && k->lined >> i & 1))
                     round_fill(c, R(x, y + lh / 2 - z, 10 * z, 2 * z), z, hue(&l, i));
                 else round_fill(c, R(x, y + (lh - 7 * z) / 2, 7 * z, 7 * z), 2 * z, hue(&l, i));
-                text_in(c, R(x + 13 * z, y, w - 20 * z, lh), A_LEFT, F_REG, l.fs, D.name[i + s0], l.ink);
+                text_in(c, R(x + 13 * z, y, w - 20 * z, lh), A_LEFT, F_REG, l.fs, D.name[i], l.ink);
             }
             x += w;
         }

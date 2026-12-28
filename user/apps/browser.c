@@ -3072,8 +3072,8 @@ static void frame(struct ui *u, void *x) {
             } else ui_wake(u, 0.1);
         }
         if (u->mods & M_CTRL && u->wheel && inside(r, u->mx, u->my) && u->layer >= u->top_layer) {
-            zoom_by(u->wheel < 0 ? 1 : -1);
-            u->wheel = 0;
+            int n = wheel_steps(u, 1);
+            for (; n; n += n < 0 ? 1 : -1) zoom_by(n < 0 ? 1 : -1);
         }
         page_view(u, r, p);
         acting = NULL;
@@ -3210,6 +3210,7 @@ static void restyled(void) {
 static void lock_in(const char *file) {
     char d[PATH_MAX], own[PATH_MAX];
     vx_unveil("/system", "r");
+    vx_unveil("/packs/extra/fonts", "r");
     vx_unveil("/etc", "r");
     vx_unveil("/dev/urandom", "r");
     vx_unveil("/dev/null", "rw");

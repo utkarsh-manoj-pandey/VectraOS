@@ -96,7 +96,7 @@ def cells(data, sheet=1):
 def P(a, dx=0, dy=0):
     """where a cell is, in files made by book(): 64 x 20 pixels"""
     m = re.fullmatch(r"([A-Z])(\d+)", a)
-    return f"{34 + 64 * (ord(m[1]) - 65) + 32 + dx} {136 + 20 * (int(m[2]) - 1) + 10 + dy}"
+    return f"{34 + 64 * (ord(m[1]) - 65) + 32 + dx} {208 + 20 * (int(m[2]) - 1) + 10 + dy}"
 
 
 def has(wanted=None, sheet=1, absent=(), xml=(), workbook=(), part=None, no=()):
@@ -127,7 +127,7 @@ def has(wanted=None, sheet=1, absent=(), xml=(), workbook=(), part=None, no=()):
 NUM = [["Name", "Points", "Extra"], ["Cara", 30, 1], ["Anna", 10, 2], ["Ben", 20, 3]]
 BLANK = [[None]]
 SAVE = "key ctrl+s\nwait 0.1"
-GO = "click 52 97\nkey ctrl+a\ntype %s\nkey enter\n"
+GO = "click 52 169\nkey ctrl+a\ntype %s\nkey enter\n"
 
 
 def sheet(name, rows, script, want, **kw):
@@ -138,7 +138,7 @@ def sheet(name, rows, script, want, **kw):
         script + "\n" + SAVE,
         files={"t.xlsx": rows if isinstance(rows, bytes) else book(rows), **kw.pop("files", {})},
         want={"t.xlsx": want} if want else {},
-        **kw,
+        **{"size": "1000x712", **kw},
     )
 
 
@@ -243,19 +243,19 @@ sheet(
 sheet(
     "insert rows",
     NUM + [[None, "=SUM(B2:B4)"]],
-    "drag 15 166 15 186\nright 15 186\nclick 110 305",
+    "drag 15 238 15 258\nright 15 258\nclick 110 377",
     has({"B7": "=SUM(B4:B6) → 60", "A4": "Cara"}, absent=["A2", "A3"]),
 )
 sheet(
     "delete a column",
     [[1, 2, "=A1+B1", "=C1*2"]],
-    "right 130 125\nclick 220 274",
+    "right 130 197\nclick 220 346",
     has({"A1": 1, "B1": "=A1+#REF! → #REF!", "C1": "=B1*2 → #REF!"}),
 )
 sheet(
     "sort",
     NUM,
-    GO % "B2" + "click 945 62\nclick 940 82",
+    GO % "B2" + "click @Data\nwait 0.1\nclick @Sort upwards",
     has({"A2": "Anna", "A3": "Ben", "A4": "Cara", "B2": 10, "A1": "Name"}),
 )
 sheet(
@@ -279,70 +279,73 @@ sheet(
     has(part="xl/styles.xml", xml=["<b/>", r'formatCode="[^"]*#,##0.00']),
 )
 sheet(
-    "decimals", [[1234.5678]], "click 354 62\nclick 354 62", has(part="xl/styles.xml", xml=[r'formatCode="0\.000000"'])
+    "decimals",
+    [[1234.5678]],
+    "click 838 119\nclick 838 119",
+    has(part="xl/styles.xml", xml=[r'formatCode="0\.000000"']),
 )
 sheet(
     "join cells",
     [["Title", None, 7]],
-    "key shift+right\nclick 748 62",
+    "key shift+right\nclick 672 119",
     has({"A1": "Title"}, xml=['<mergeCell ref="A1:B1"/>']),
 )
 sheet(
     "tables",
     [[21]],
-    "click 15 685\ntype ='Data'!A1*2\nkey enter\ndouble 118 685\nkey ctrl+a\ntype Second one\nkey enter\nwait 0.1",
+    "click 15 757\ntype ='Data'!A1*2\nkey enter\ndouble 118 757\nkey ctrl+a\ntype Second one\nkey enter\nwait 0.1",
     has({"A1": "='Data'!A1*2 → 42"}, sheet=2, workbook=['name="Second one"']),
-    size="1000x700",
+    size="1000x772",
 )
 sheet(
     "a reference to another table",
     [[21]],
-    "click 15 685\ntype =\nclick 60 685\nclick 66 146\ntype *3\nkey enter",
+    "click 15 757\ntype =\nclick 60 757\nclick 66 218\ntype *3\nkey enter",
     has({"A1": "=Data!A1*3 → 63"}, sheet=2),
-    size="1000x700",
+    size="1000x772",
 )
 sheet(
     "rename keeps formulas",
     book([[5]], sheets=("One", "Two")),
-    "click 118 685\ntype =One!A1\nkey enter\ndouble 60 685\nkey ctrl+a\ntype New name\nkey enter\nwait 0.1",
+    "click 118 757\ntype =One!A1\nkey enter\ndouble 60 757\nkey ctrl+a\ntype New name\nkey enter\nwait 0.1",
     has({"A1": "='New name'!A1 → 5"}, sheet=2, workbook=['name="New name"']),
-    size="1000x700",
+    size="1000x772",
 )
 sheet(
     "names",
     NUM,
     GO % "B2:B4"
-    + "click 52 97\nkey ctrl+a\ntype Points_all\nkey enter\n"
+    + "click 52 169\nkey ctrl+a\ntype Points_all\nkey enter\n"
     + GO % "E1"
     + "type =SUM(Points_all)\nkey enter",
     has({"E1": "=SUM(Points_all) → 60"}, workbook=[r'<definedName name="Points_all">Data!\$B\$2:\$B\$4</definedName>']),
 )
-sheet("chart", NUM, GO % "A1:B4" + "click 915 62\nwait 0.1", has(xml=["<drawing "]))
+sheet("chart", NUM, GO % "A1:B4" + "click @Insert\nwait 0.1\nclick @Chart\nwait 0.1", has(xml=["<drawing "]))
 sheet(
     "chart in the file",
     NUM,
-    GO % "A1:B4" + "click 915 62\nwait 0.1",
+    GO % "A1:B4" + "click @Insert\nwait 0.1\nclick @Chart\nwait 0.1",
     has(part="xl/charts/chart1.xml", xml=["<c:barChart>", r"Data!\$B\$2:\$B\$4", r"Data!\$A\$2:\$A\$4"]),
 )
 sheet(
     "find and replace",
     [["one two", "two"], ['=LEN("two")', 3]],
-    "key ctrl+f\ntype two\nwait 0.1\nclick 538 133\ntype six\nclick 757 133\nwait 0.1",
+    "key ctrl+f\ntype two\nwait 0.1\nclick 538 205\ntype six\nclick 757 205\nwait 0.1",
     has({"A1": "one six", "B1": "six", "A2": '=LEN("six") → 3'}),
 )
 sheet("freeze", NUM, GO % "B2" + "click 27 20\nclick 120 367", has(xml=['xSplit="1" ySplit="1"', 'state="frozen"']))
-sheet("column width", NUM, "drag 98 125 158 125", has(xml=[r'<col min="1" max="1" width="[\d.]+" customWidth="1"/>']))
+sheet("column width", NUM, "drag 98 197 158 197", has(xml=[r'<col min="1" max="1" width="[\d.]+" customWidth="1"/>']))
 sheet(
     "width of the text",
     [["A rather long text in this cell"]],
-    "double 98 125",
+    "double 98 197",
     has(xml=[r'<col min="1" max="1" width="(2\d|3\d)\.\d+" customWidth="1"/>']),
 )
 sheet("sum button", [[1], [2], [3]], GO % "A4" + "key alt+=\nkey enter", has({"A4": "=SUM(A1:A3) → 6"}))
 sheet(
     "colours by value",
     NUM,
-    GO % "B2:B4" + "click 27 20\nclick 120 337\nwait 0.1\nclick 860 233\ntype 15\nclick 860 312",
+    GO % "B2:B4" + "click 27 20\nclick 120 337\nwait 0.1\nclick 860 305\ntype 15\nclick 860 384",
     has(xml=[r'<cfRule priority="1" dxfId="0" type="cellIs" operator="greaterThan"><formula>15</formula>']),
 )
 sheet(
@@ -384,6 +387,38 @@ case(
     "sheets: recovery",
     "sheets",
     [],
-    "wait 0.1\nclick 300 180\nwait 0.1\nkey ctrl+home\ntype 5\nkey enter",
-    size="1000x700",
+    "wait 0.1\nclick 300 252\nwait 0.1\nkey ctrl+home\ntype 5\nkey enter",
+    size="1000x772",
+)
+
+# the ribbon
+sheet(
+    "rows that are there twice",
+    [["Name", "Points"], ["Anna", 1], ["Ben", 2], ["anna", 1], ["Cara", 3], ["Ben", 2]],
+    GO % "A2" + "click @Data\nwait 0.1\nclick @No row twice",
+    has({"A2": "Anna", "A3": "Ben", "A4": "Cara", "B4": 3}, absent=["A5", "B5", "A6"]),
+)
+sheet(
+    "one text in several columns",
+    [["a, 12, x y"], ["b"], ["c,3"]],
+    GO % "A1:A3" + "click @Data\nwait 0.1\nclick @Split texts\nwait 0.1\nclick @At every comma",
+    has({"A1": "a", "B1": 12, "C1": "x y", "A2": "b", "A3": "c", "B3": 3}),
+)
+sheet(
+    "function from the ribbon",
+    [[4]],
+    GO % "B1" + "click @Formulas\nwait 0.1\nclick @If\nwait 0.1\ntype A1>3,1,2)\nkey enter",
+    has({"B1": "=IF(A1>3,1,2) → 1"}),
+)
+sheet(
+    "paper on its side",
+    [[4]],
+    "click @Page\nwait 0.1\nclick @Direction\nwait 0.1\nclick @Sideways\nwait 0.1\nclick @As wide as the page",
+    has(xml=['orientation="landscape"', "fitToPage"]),
+)
+sheet(
+    "thousands and a line through",
+    [[1234.5]],
+    "click 776 119\nwait 0.1\nclick 412 119",
+    has(part="xl/styles.xml", xml=['#,##0.00|numFmtId="4"', "<strike"]),
 )

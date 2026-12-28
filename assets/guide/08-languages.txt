@@ -1,0 +1,249 @@
+# Programming languages
+@micropython code
+= Python, small and always there
+: micropython [-c COMMAND | FILE]
+For learning, calculating and small scripts. Large packages need the full Python (python3).
+-c runs this text
+-i stays in the conversation afterwards
+$ micropython -c 'print(sum(range(101)))'
+~ python3
+@python3 code
+= The full Python, from the language pack
+: python3 [-c COMMAND | -m MODULE | FILE] [WORD...]
+-c runs this text
+-m runs a module, for example -m http.server
+$! python3 -m http.server 8000 :: this folder as a web page for others in the network
+$! python3 -m venv world :: a place of its own for packages
+~ pip3 micropython languages
+@python code
+= The same as python3
+: python [FILE]
+~ python3
+@pip3 code
+= Adds packages to Python
+: pip3 install|list|uninstall NAME...
+$! pip3 install requests
+~ python3
+@pip code
+= The same as pip3
+: pip install NAME...
+~ pip3
+@tcc code
+= The Tiny C Compiler, always there and very fast
+: tcc [-run] [-o OUTPUT] [-c] FILE.c...
+-run compiles and starts it at once, without a file in between
+-o the name of the program
+-c only an object file
+-Wall warns about suspicious code
+$ printf '#include <stdio.h>\nint main(void) { puts("Hello"); }\n' > hello.c; tcc -run hello.c
+$ tcc -o hello hello.c && ./hello || true
+~ gcc
+@gcc code
+= The GNU C compiler, from the language pack
+: gcc [-O2] [-Wall] [-g] [-o OUTPUT] FILE.c...
+-O2 makes fast programs
+-Wall warns about suspicious code
+-g with information for finding mistakes
+-o the name of the program
+$! gcc -O2 -Wall -o game game.c
+~ g++ tcc make
+@cc code
+= The same as gcc
+: cc [OPTIONS] FILE.c...
+~ gcc
+@g++ code
+= The GNU C++ compiler, from the language pack
+: g++ [-std=c++23] [-O2] [-o OUTPUT] FILE.cpp...
+-std which version of the language
+$! g++ -std=c++23 -O2 -o app main.cpp
+~ gcc microcpp
+@c++ code
+= The same as g++
+: c++ [OPTIONS] FILE.cpp...
+~ g++
+@make code
+= Builds what a Makefile describes, and only what has changed
+: make [-j N] [TARGET...]
+-j so many jobs at the same time
+$! make -j "$(nproc)"
+~ gcc
+@microcpp code
+= Runs small C++ programs at once, always there
+: microcpp FILE.cpp [WORD...]
+For learning: strings, vectors, maps, classes, templates. Large programs need g++.
+$! microcpp hello.cpp
+~ g++
+@java code
+= Runs Java programs, from the language pack
+: java FILE.java | -jar FILE.jar | CLASS
+-jar a packed program
+$! java Hello.java :: compiles and runs in one step
+~ javac microjava
+@javac code
+= Compiles Java
+: javac FILE.java...
+$! javac Main.java && java Main
+~ java
+@jshell code
+= Try Java line by line
+: jshell
+$! jshell
+~ java
+@jar code
+= Packs Java programs into one file
+: jar --create --file APP.jar --main-class MAIN -C classes .
+$! jar --list --file app.jar
+~ java
+@microjava code
+= Runs small Java programs at once, always there
+: microjava FILE.java
+$! microjava Hello.java
+~ java
+@rustc code
+= The Rust compiler, from the language pack
+: rustc [-O] FILE.rs
+-O makes fast programs
+$! rustc -O main.rs && ./main
+~ cargo microrust
+@cargo code
+= Builds Rust projects and fetches what they need
+: cargo new|build|run|test|add [NAME]
+$! cargo new game && cd game && cargo run
+~ rustc
+@microrust code
+= Runs small Rust programs at once, always there
+: microrust FILE.rs
+$! microrust hello.rs
+~ rustc
+@go code
+= The Go language, from the language pack
+: go run|build|test|get|mod [WORD...]
+$! go run main.go
+~ gofmt
+@gofmt code
+= Puts Go code into the usual form
+: gofmt [-w] FILE.go...
+-w writes it back into the file
+$! gofmt -w main.go
+~ go
+@node code
+= JavaScript with Node.js, from the language pack
+: node [-e COMMAND | FILE.js]
+-e runs this text
+$! node server.js
+~ npm qjs
+@npm code
+= Adds packages to JavaScript projects
+: npm init|install|run|test [NAME]
+$! npm install express
+~ node npx
+@npx code
+= Runs a JavaScript package without installing it
+: npx NAME [WORD...]
+$! npx cowsay hello
+~ npm
+@tsc code
+= Turns TypeScript into JavaScript
+: tsc [--strict] FILE.ts
+--strict finds more mistakes
+$! tsc --strict app.ts && node app.js
+~ node
+@qjs code
+= JavaScript, small and always there
+: qjs [-e COMMAND | FILE.js]
+-e runs this text
+-i a conversation
+--std with the modules std and os
+$ qjs -e 'console.log([3, 1, 2].sort().join(" < "))'
+~ node
+@lua code
+= Lua, small and always there
+: lua [-e COMMAND] [-i] [FILE.lua [WORD...]]
+-e runs this text
+-i a conversation
+$ lua -e 'for i = 1, 3 do print(i, i * i) end'
+~ micropython
+@ruby code
+= Ruby, from the language pack
+: ruby [-e COMMAND | FILE.rb]
+-e runs this text
+$! ruby -e 'puts "hello".reverse'
+~ irb gem
+@irb code
+= Try Ruby line by line
+: irb
+$! irb
+~ ruby
+@gem code
+= Adds packages to Ruby
+: gem install|list NAME
+$! gem install rake
+~ ruby
+@perl code
+= Perl, from the language pack
+: perl [-e COMMAND | FILE.pl]
+-e runs this text
+-n for every line, -p and prints it; -i changes files
+$! perl -pe 's/cat/dog/g' story.txt
+~ sed ruby
+@php code
+= PHP, from the language pack
+: php [-r COMMAND | -S ADDRESS:PORT | FILE.php]
+-r runs this text
+-S a small web server for trying out pages
+$! php -S localhost:8080
+~ python3
+@git code
+= Keeps every version of a project, from the language pack
+: git init|clone|status|add|commit|log|diff|pull|push …
+$! git init && git add . && git commit -m "The beginning"
+$! git log --oneline | head
+~ patch editor
+@patch code
+= Changes files the way a diff describes it, from the language pack
+: patch [-p N] < FILE.patch
+-p leaves out so many folders at the start of the names
+$! patch -p1 < fix.patch
+~ diff git
+@ssh code
+= Work on another computer, encrypted; from the language pack
+: ssh [-p PORT] USER@COMPUTER [COMMAND]
+-p another port
+$! ssh asha@10.0.0.7
+~ scp ssh-keygen
+@scp code
+= Copy files to and from another computer, encrypted; from the language pack
+: scp [-r] FROM TO
+-r folders with everything inside
+$! scp letter.txt asha@10.0.0.7:Documents/
+~ ssh
+@ssh-keygen code
+= Make a key, so that ssh works without a password; from the language pack
+: ssh-keygen -t ed25519
+$! ssh-keygen -t ed25519
+~ ssh
+@sqlite3 code
+= Databases in one file, on the command line
+: sqlite3 [OPTION…] [FILE ["SQL"]]
+Without SQL it asks for statements; each one ends with a semicolon. Lines that begin with a dot are commands for sqlite3 itself, .help lists them. Without a file the database lives in memory and is gone at the end.
+-box a table with lines, -table a plain one, -list columns with | between them
+-csv for spreadsheets, -json for programs, -markdown for texts, -html for pages
+-line one value on each line
+-header the names of the columns come first
+-separator X puts X between the columns
+-nullvalue X shows X where there is no value
+-readonly changes nothing
+-bail stops at the first mistake
+-cmd COMMAND runs a command or statement first
+$ sqlite3 -box :memory: "select 6 * 7 as answer"
+$ echo "select upper('hello');" | sqlite3 -list
+$! sqlite3 -csv -header books.db "select * from books" > books.csv
+$! sqlite3 books.db ".import prices.csv prices"
+$! sqlite3 books.db ".save copy.db"
+~ dbstudio
+@bash code
+= The Bash shell, from the language pack
+: bash [-c COMMAND | SCRIPT]
+For scripts that need something the shell of VectraOS does not have.
+$! bash
+~ sh

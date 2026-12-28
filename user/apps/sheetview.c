@@ -13,21 +13,20 @@ static struct {
 static u32 stamp;
 
 int cell_face(const struct book *b, const struct xf *x, float *size) {
-    static const u8 F[3][4] = { { F_REG, F_BOLD, F_ITALIC, F_BOLDITALIC },
-        { F_SERIF, F_SERIFBOLD, F_SERIFITALIC, F_SERIFBOLDITALIC }, { F_MONO, F_MONOBOLD, F_MONO, F_MONOBOLD } };
     const char *n = b->font[x->font];
-    int f = x->font ? rd_family(n) : 0;
-    // Inter is wider than these fonts, and the columns were made for them
-    if (size) {
-        float k = !x->font || f == 2                               ? 1
-            : f == 1                                               ? strcasestr(n, "cambria") ? 1.05f : 1
+    int f = fnt_face(b->ft[x->font], x->fl);
+    if (size) {  // without the extra pack another face stands there that is wider than these, and the columns were made
+                 // for them
+        int kind = font_there(f) ? 0 : 1 + rd_family(n);
+        float k = strcasestr(n, "narrow")                          ? 0.84f
+            : !kind || kind == 3                                   ? 1
+            : kind == 2                                            ? strcasestr(n, "cambria") ? 1.05f : 1
             : strcasestr(n, "calibri") || strcasestr(n, "carlito") ? 0.88f
-            : strcasestr(n, "narrow")                              ? 0.84f
-            : strcasestr(n, "inter") || strcasestr(n, "verdana")   ? 1
+            : strcasestr(n, "verdana")                             ? 1
                                                                    : 0.94f;
         *size = x->size / 2.0f * k;
     }
-    return F[f][x->fl & 3];
+    return f;
 }
 
 struct area join_or(const struct ws *w, int r, int c) {
@@ -190,8 +189,8 @@ static void cell_draw(struct canvas *c, struct book *b, int sh, const struct ws 
     static char t[8192];
     struct val v = { 0 };
     struct xf q = b->xf[xf_at(w, r, col)];
-    color ink = q.col ? q.col : RGB(0x14171F);
-    int n = text_too ? cell_text(b, sh, r, col, t, sizeof(t), q.col ? NULL : &ink, &v) : 0;
+    color ink = q.col ? q.col : RGB(0x14171F), own = 0;
+    int n = text_too ? cell_text(b, sh, r, col, t, sizeof(t), &own, &v) : 0;
     float bar = 0;
     color bc = 0;
     if (w->ncf) {
@@ -200,6 +199,7 @@ static void cell_draw(struct canvas *c, struct book *b, int sh, const struct ws 
         if (p.col != q.col) ink = p.col;
         q = p;
     }
+    if (own) ink = own;  // "[Red]-0.00" counts more than the look of the cell
     float px = 1 / c->s;
     if (!text_too) {
         if (q.bg) fill(c, paper ? k : R(k.x - px, k.y - px, k.w + px, k.h + px), q.bg | 0xFF000000);
@@ -284,7 +284,7 @@ void cells_draw(
     struct canvas *c, struct book *b, int sh, struct area g, double x, double y, float z, int flags, int er, int ec) {
     const struct ws *w = b->s[sh];
     pos_ready(b, sh);
-    bool paper = flags & CD_PAPER;
+    bool paper = (flags & CD_PAPER) && !(flags & CD_LINES), lined = flags & CD_LINES || (!paper && !w->nolines);
     float px = 1 / c->s;
     float X0 = snap(c, x + col_x(g.c0) * z), Y0 = snap(c, y + row_y(g.r0) * z), X1 = snap(c, x + col_x(g.c1 + 1) * z),
           Y1 = snap(c, y + row_y(g.r1 + 1) * z);
@@ -300,8 +300,10 @@ void cells_draw(
     })
     if (!paper) {
         fill(c, R(X0, Y0, X1 - X0, Y1 - Y0), RGB(0xFFFFFF));
-        if (!w->nolines) {
-            color l = RGB(0xE2E5EA);
+        if (lined) {
+            color l = RGB(flags & CD_LINES ? 0x9AA1AD : 0xE2E5EA);
+            if (flags & CD_LINES)
+                fill(c, R(X0 - px, Y0 - px, X1 - X0 + px, px), l), fill(c, R(X0 - px, Y0, px, Y1 - Y0), l);
             for (int q = g.c0; q <= g.c1; q++) {
                 float e = snap(c, x + col_x(q + 1) * z);
                 if (e > X0) fill(c, R(e - px, Y0, px, Y1 - Y0), l);

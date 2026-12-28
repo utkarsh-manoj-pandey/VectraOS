@@ -3,7 +3,7 @@
 #pragma once
 #include "apps.h"
 
-#define PIX_EXTS "png jpg jpeg gif bmp tga ppm"
+#define PIX_EXTS "png jpg jpeg jfif gif bmp webp tif tiff ico cur svg psd tga ppm pgm qoi wmf emf"
 struct image *pix_copy(const struct image *m);
 // parts outside of the picture are transparent
 struct image *pix_crop(const struct image *m, int x, int y, int w, int h);
@@ -33,6 +33,8 @@ struct frames {
 
 bool pix_frames(const char *path, struct frames *f);  // any picture; false when it cannot be read
 void frames_free(struct frames *f);
+int webp_all(const void *d, size_t n, struct image ***out, int **ms,
+    float most);                                    // pixmore.c: frames of a WebP file, up to so many pixels in all
 void pix_checker(struct canvas *c, struct rect r);  // what shines through where a picture is transparent
 
 // A picture at the size at which it is shown: scaled down once, properly, and kept.

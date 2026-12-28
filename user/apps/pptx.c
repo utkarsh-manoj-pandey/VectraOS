@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Files of Slides: pptx both ways, PDF.
+// Files of Slides: pptx both ways, PDF; odp.c has the ones of OpenOffice, oldppt.c those of PowerPoint 97.
+#include "convert.h"
+#include "odf.h"
 #include "pdf.h"
-#include "deck.h"
 
 #define HEAD   "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 #define NS_A   "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -20,17 +21,8 @@ static const char *const DASH[NDA] = { "solid", "dash", "sysDot", "dashDot" },
                          *const JUMP[4][2] = { { "#next", "nextslide" }, { "#prev", "previousslide" },
                              { "#first", "firstslide" }, { "#last", "lastslide" } };
 
-static int adjustments(int sh) {
-    static const char N[] = "01010011011111100101"
-                            "22222113211122311220";
-    _Static_assert(sizeof(N) == NSHAPE + 1, "one digit for every shape");
-    return sh < NSHAPE ? N[sh] - '0' : 0;
-}
-
-static bool angle(int sh, int i) { return sh == SH_PIE || sh == SH_ARC || (sh == SH_BLOCKARC && i < 2); }
-
 static const char *adj_name(int sh, int i) {
-    return adjustments(sh) == 1 && sh != SH_FRAME ? "adj" : i == 0 ? "adj1" : i == 1 ? "adj2" : "adj3";
+    return shape_adjs(sh) == 1 && sh != SH_FRAME ? "adj" : i == 0 ? "adj1" : i == 1 ? "adj2" : "adj3";
 }
 
 // ---- writing: relations, colours, fills ---------------------------------------------------------
@@ -49,7 +41,7 @@ struct wr {
     int npic, nchart, id;
     struct part *p;
     const struct layout *l;
-    bool full;
+    bool full, tabbed;  // tabbed: the paragraph has tabs
 };
 
 static long emu(double pt) { return lround(clampf(pt, -160000, 160000) * EMU); }
@@ -143,7 +135,7 @@ static void w_bg(struct wr *w, struct str *o, struct bground g) {
     put(o, "<p:bg><p:bgPr>", -1);
     if (g.pic) {
         putf(o, "<a:blipFill><a:blip r:embed=\"rId%d\"/>", w_pic(w, g.pic));
-        float a = (float)g.pic->im->w / g.pic->im->h, b = w->d->w / w->d->h;
+        float a = (float)g.pic->w / g.pic->h, b = w->d->w / w->d->h;
         int x = a > b ? (1 - b / a) * 50000 : 0, y = a > b ? 0 : (1 - a / b) * 50000;
         putf(o, "<a:srcRect l=\"%d\" t=\"%d\" r=\"%d\" b=\"%d\"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>", x,
             y, x, y);
@@ -215,11 +207,11 @@ static void w_geom(struct str *o, const struct obj *b) {
         put(o, "</a:path></a:pathLst></a:custGeom>", -1);
         return;
     }
-    int n = adjustments(b->shape);
+    int n = shape_adjs(b->shape);
     putf(o, "<a:prstGeom prst=\"%s\"><a:avLst>", b->shape < SH_PATH ? SHAPES[b->shape].preset : "rect");
     for (int i = 0; i < n; i++)
         putf(o, "<a:gd name=\"%s\" fmla=\"val %ld\"/>", adj_name(b->shape, i),
-            lround(b->adj[i] * (angle(b->shape, i) ? 60000 : 100000)));
+            lround(b->adj[i] * (shape_angle(b->shape, i) ? 60000 : 100000)));
     put(o, "</a:avLst></a:prstGeom>", -1);
 }
 
@@ -305,12 +297,12 @@ static void w_ppr(struct wr *w, struct str *o, const char *tag, const struct rdo
     float m = mar_of(t, a), in = a->list ? -t->step : a->first, m0 = q ? mar_of(q, &b) : 0,
           in0 = q ? b.list ? -q->step : b.first : 0;
     bool all = style || w->full;
-    int l = a->level % 3;
     struct str k = { 0 };
     putf(o, "<a:%s", tag);
     if (all || fabsf(m - m0) > 0.01f) putf(o, " marL=\"%ld\"", MAX(0, emu(m)));
     if (all || fabsf(in - in0) > 0.01f) putf(o, " indent=\"%ld\"", emu(in));
     if (!style && a->level) putf(o, " lvl=\"%d\"", a->level);
+    if (w->tabbed && t->tabs > 1 && fabsf(t->tabs - 72) > 0.01f) putf(o, " defTabSz=\"%ld\"", emu(t->tabs));
     if (all || a->align != b.align)
         putf(o, " algn=\"%s\"",
             a->align == A_CENTER        ? "ctr"
@@ -325,14 +317,24 @@ static void w_ppr(struct wr *w, struct str *o, const char *tag, const struct rdo
         w_col(w, &k, t->mark);
         put(&k, "</a:buClr>", -1);
     }
-    if (all || a->list != b.list || a->list == LS_CHECK) {
-        static const char *const B[] = { "•", "◦", "▪" },
-                                 *const N[] = { "arabicPeriod", "alphaLcPeriod", "romanLcPeriod" };
+    if (all || a->list != b.list || a->list == LS_CHECK || a->mark != b.mark || a->start) {
         if (!a->list) put(&k, "<a:buNone/>", -1);
-        else if (a->list == LS_NUMBER) putf(&k, "<a:buFont typeface=\"+mj-lt\"/><a:buAutoNum type=\"%s\"/>", N[l]);
-        else
+        else if (a->list == LS_NUMBER) {
+            char ty[32];
+            list_pptx(a, ty, sizeof(ty));
+            putf(&k, "<a:buFont typeface=\"+mj-lt\"/><a:buAutoNum type=\"%s\"", ty);
+            if (a->start) putf(&k, " startAt=\"%d\"", a->start);
+            put(&k, "/>", 2);
+        } else
             putf(&k, "<a:buFont typeface=\"%s\"/><a:buChar char=\"%s\"/>",
-                a->list == LS_CHECK ? "Segoe UI Symbol" : "Arial", a->list == LS_CHECK ? a->checked ? "☑" : "☐" : B[l]);
+                a->list == LS_CHECK ? "Segoe UI Symbol" : "Arial", list_sign(a));
+    }
+    if (a->tab[0]) {
+        static const char *const H[] = { "l", "ctr", "r", "dec" };
+        put(&k, "<a:tabLst>", -1);
+        for (int i = 0; i < RD_TABS && a->tab[i]; i++)
+            putf(&k, "<a:tab pos=\"%ld\" algn=\"%s\"/>", emu(TAB_AT(a->tab[i])), H[TAB_HOW(a->tab[i])]);
+        put(&k, "</a:tabLst>", -1);
     }
     if (style) {
         const struct cattr *c = &t->st[0].c;
@@ -357,10 +359,29 @@ static void w_levels(struct wr *w, struct str *o, const struct rdoc *t, int n) {
     }
 }
 
+static bool same_box(const struct pattr *a, const struct pattr *b) {
+    return a->tbl == b->tbl && a->row == b->row && a->col == b->col;
+}
+
 static void w_para(struct wr *w, struct str *o, const struct rdoc *t, const struct para *p, const struct rdoc *q) {
     put(o, "<a:p>", -1);
     struct str k = { 0 };
-    w_ppr(w, &k, "pPr", t, &p->a, q, false);
+    struct pattr a = p->a;
+    if (a.list == LS_NUMBER) {  // every entry has the number of the first one of its list
+        int i = 0, first = MAX(p->num, 1);
+        while (i < t->np && t->p[i] != p) i++;
+        for (int g = MIN(i, t->np) - 1; g >= 0; g--) {
+            const struct para *b = t->p[g];
+            if (!b->a.list || !same_box(&b->a, &a)) break;
+            if (b->a.level > a.level) continue;
+            if (b->a.level < a.level || b->a.list != LS_NUMBER || b->num != first - 1) break;
+            first = b->num;
+        }
+        a.start = first > 1 ? first : 0;
+    }
+    w->tabbed = p->n && memchr(p->s, '\t', p->n);
+    w_ppr(w, &k, "pPr", t, &a, q, false);
+    w->tabbed = false;
     if (strcmp(k.b, "<a:pPr/>")) put(o, k.b, k.n);
     free(k.b);
     int at = 0;
@@ -467,7 +488,7 @@ static void w_table(struct wr *w, struct str *o, struct obj *b) {
     putf(o, "<a:tbl><a:tblPr%s/><a:tblGrid>", head ? " firstRow=\"1\"" : "");
     for (int i = 0; i < g->ncol; i++) putf(o, "<a:gridCol w=\"%ld\"/>", emu(g->w[i]));
     put(o, "</a:tblGrid>", -1);
-    color grid = mix(luma(t->ink) < 0.5f ? RGB(0xFFFFFF) : RGB(0), t->ink, 0.3f);
+    color grid = rd_grid(t, g);
     for (int k = 0; k < t->ncell;) {
         int row = t->cell[k].row;
         putf(o, "<a:tr h=\"%ld\">", emu(t->cell[k].r.h));
@@ -494,8 +515,11 @@ static void w_table(struct wr *w, struct str *o, struct obj *b) {
                 e.a.shade = 0;
                 w_para(w, o, t, &e, NULL);
             }
-            putf(o, "</a:txBody><a:tcPr marL=\"63500\" marR=\"63500\" marT=\"%ld\" marB=\"%ld\"%s>", emu(g->pad),
-                emu(g->pad), g->top ? "" : " anchor=\"ctr\"");
+            putf(o, "</a:txBody><a:tcPr marL=\"%ld\" marR=\"%ld\" marT=\"%ld\" marB=\"%ld\"%s>", emu(g->side),
+                emu(g->side), emu(g->pad), emu(g->pad),
+                t->p[q->p0]->a.va == VC_BOTTOM                  ? " anchor=\"b\""
+                    : t->p[q->p0]->a.va == VC_MIDDLE || !g->top ? " anchor=\"ctr\""
+                                                                : "");
             for (int e = 0; e < 4; e++) {
                 static const char *const E[] = { "lnL", "lnR", "lnT", "lnB" };
                 putf(o, "<a:%s w=\"9525\">", E[e]);
@@ -630,6 +654,7 @@ static void w_obj(struct wr *w, struct str *o, struct slide *s, struct obj *b, b
     if (b->shadow) put(o, SHADOW, -1);
     put(o, "</p:spPr>", -1);
     w->full = place && !q;
+    if (b->t) rd_number(b->t);
     if (b->t || q) w_text(w, o, b, q);
     w->full = false;
     put(o, "</p:sp>", -1);
@@ -913,6 +938,11 @@ static void w_slide(struct wr *w, int k) {
 }
 
 int deck_save(struct deck *d, const char *path, char *err, int en) {
+    if (ext_in(path, "odp")) {
+        int r = odp_save(d, path);
+        if (r) snprintf(err, en, "%s", strerror(errno));
+        return r;
+    }
     if (ext_in(path, "pdf")) {
         int r = deck_pdf(d, path);
         if (r) snprintf(err, en, "%s", strerror(errno));
@@ -1041,6 +1071,7 @@ int deck_save(struct deck *d, const char *path, char *err, int en) {
 // ---- PDF ----------------------------------------------------------------------------------------
 int deck_pdf(struct deck *d, const char *path) {
     struct pdf *f = pdf_new(*d->title ? d->title : base_name(path));
+    pdf_to(f, path);
     int page[d->ns], np = 0;
     for (int i = 0; i < d->ns; i++) page[i] = d->s[i]->hidden ? -1 : np++;
     for (int i = 0; i < d->ns; i++) {
@@ -1080,9 +1111,11 @@ int deck_pdf(struct deck *d, const char *path) {
 struct lv {
     float size, ml, in, before, after, line;
     color col, hi, mark;
-    u8 fl, al, list, caps, checked;
+    u8 fl, al, list, caps, checked, level, sign;  // sign: pattr.mark
+    u16 start, tab[RD_TABS];
     bool pb, pa, lp;
     char font[48];
+    float tabs;  // from one tab to the next
 };
 
 struct thm {
@@ -1454,6 +1487,32 @@ static void open_path(struct obj *o, const char *ops, const float *p) {
 }
 
 // shapes without an own drawing get one that comes close and keep their name
+static void rough(struct obj *o, const char *n);
+
+// v: its adjustments in the order and the measures of PowerPoint
+void shape_preset(struct obj *o, const char *n, const double *v, int nv) {
+    for (int i = 0; i < SH_PATH; i++)
+        if (!strcmp(SHAPES[i].preset, n)) {
+            o->shape = i;
+            memcpy(o->adj, SHAPES[i].a, sizeof(o->adj));
+            for (int k = 0; k < shape_adjs(i) && k < nv; k++)
+                o->adj[k] = clampf(v[k] / (shape_angle(i, k) ? 60000 : 100000), -1000, 1000);
+            return;
+        }
+    static const char *const M[][4] = { { "hexagon", "adj", "vf" }, { "star6", "adj", "hf" },
+        { "star7", "adj", "hf", "vf" }, { "star10", "adj", "hf" }, { "heptagon", "hf", "vf" }, { "decagon", "vf" },
+        { "mathPlus", "adj1" }, { "mathMinus", "adj1" }, { "mathMultiply", "adj1" } };
+    int m = 0, t = 0;
+    while (t < LEN(M) && strcmp(M[t][0], n)) t++;
+    snprintf(o->preset, sizeof(o->preset), "%s", n);
+    *o->adjs = 0;
+    for (int k = 0; k < nv && k < 8 && m < (int)sizeof(o->adjs) - 24; k++) {
+        const char *w = t == LEN(M) ? nv == 1 ? "adj" : sfmt("adj%d", k + 1) : k < 3 ? M[t][k + 1] : NULL;
+        if (w) m += snprintf(o->adjs + m, sizeof(o->adjs) - m, "%s=%.0f;", w, clampf(v[k], -1e8, 1e8));
+    }
+    rough(o, n);
+}
+
 static void preset(struct obj *o, const char *n, const struct xn *av) {
     for (int i = 0; i < SH_PATH; i++)
         if (!strcmp(SHAPES[i].preset, n)) {
@@ -1462,9 +1521,9 @@ static void preset(struct obj *o, const char *n, const struct xn *av) {
             for (struct xn *g = xk(av, "gd"); g; g = xnext(g)) {
                 const char *a = xa(g, "name"), *f = xa(g, "fmla");
                 if (!a || !f || strncmp(f, "val ", 4)) continue;
-                for (int k = 0; k < adjustments(i); k++)
+                for (int k = 0; k < shape_adjs(i); k++)
                     if (!strcmp(a, adj_name(i, k)) || (!k && !strcmp(a, "adj")))
-                        o->adj[k] = clampf(strtod(f + 4, NULL) / (angle(i, k) ? 60000 : 100000), -1000, 1000);
+                        o->adj[k] = clampf(strtod(f + 4, NULL) / (shape_angle(i, k) ? 60000 : 100000), -1000, 1000);
             }
             return;
         }
@@ -1478,6 +1537,10 @@ static void preset(struct obj *o, const char *n, const struct xn *av) {
             continue;
         m += sprintf(o->adjs + m, "%s=%s;", a, f + 4);
     }
+    rough(o, n);
+}
+
+static void rough(struct obj *o, const char *n) {  // a shape that we do not have: something like it
     static const struct {
         const char *n;
         u8 sh;
@@ -1844,6 +1907,7 @@ static void ppr_in(struct rd *r, struct lv *v, const struct xn *n) {
     const char *a;
     if (xa(n, "marL")) v->ml = clampf(pt(xnum(n, "marL", 0)), 0, 2000);
     if (xa(n, "indent")) v->in = clampf(pt(xnum(n, "indent", 0)), -2000, 2000);
+    if (xa(n, "defTabSz")) v->tabs = clampf(pt(xnum(n, "defTabSz", 914400)), 4, 400);
     if ((a = xa(n, "algn")))
         v->al = !strcmp(a, "ctr")                      ? A_CENTER
             : !strcmp(a, "r")                          ? A_RIGHT
@@ -1859,16 +1923,33 @@ static void ppr_in(struct rd *r, struct lv *v, const struct xn *n) {
         } else if (!strcmp(t, "spcBef")) space_in(k, &v->before, &v->pb);
         else if (!strcmp(t, "spcAft")) space_in(k, &v->after, &v->pa);
         else if (!strcmp(t, "buNone")) v->list = LS_NONE;
-        else if (!strcmp(t, "buAutoNum")) v->list = LS_NUMBER;
-        else if (!strcmp(t, "buBlip")) v->list = LS_BULLET;
+        else if (!strcmp(t, "buAutoNum")) {
+            v->list = LS_NUMBER;
+            v->sign = list_pptx_mark(xa(k, "type"), v->level);
+            v->start = CLAMP((int)xnum(k, "startAt", 0), 0, 60000);
+        } else if (!strcmp(t, "buBlip")) v->list = LS_BULLET;
         else if (!strcmp(t, "buClr")) v->mark = col_of(r, k, v->mark);
         else if (!strcmp(t, "buClrTx")) v->mark = 0;
         else if (!strcmp(t, "defRPr")) rpr_in(r, v, k);
-        else if (!strcmp(t, "buChar")) {
+        else if (!strcmp(t, "tabLst")) {
+            memset(v->tab, 0, sizeof(v->tab));
+            for (const struct xn *q = xk(k, "tab"); q; q = xnext(q)) {
+                float at = pt(xnum(q, "pos", 0));
+                a = xa(q, "algn") ? xa(q, "algn") : "l";
+                if (at > 0 && at < 2000)
+                    tab_put(v->tab, at,
+                        !strcmp(a, "ctr")       ? TS_CENTER
+                            : !strcmp(a, "r")   ? TS_RIGHT
+                            : !strcmp(a, "dec") ? TS_POINT
+                                                : TS_LEFT,
+                        TL_NONE);
+            }
+        } else if (!strcmp(t, "buChar")) {
             a = xa(k, "char");
-            v->checked = a && (!strcmp(a, "☑") || !strcmp(a, "☒") || !strcmp(a, "✅"));
-            v->list =
-                v->checked || (a && (!strcmp(a, "☐") || !strcmp(a, "❏") || !strcmp(a, "□"))) ? LS_CHECK : LS_BULLET;
+            int m = list_sign_of(a, v->level);
+            v->checked = m == -2;
+            v->list = m < 0 ? LS_CHECK : LS_BULLET;
+            v->sign = MAX(m, 0);
         }
     }
 }
@@ -1879,6 +1960,7 @@ static void levels_in(struct rd *r, struct lv *L, const struct xn *n) {
     for (int i = 0; i < 9; i++) {
         char t[12];
         snprintf(t, sizeof(t), "lvl%dpPr", i + 1);
+        L[i].level = i;
         if (d) ppr_in(r, &L[i], d);
         ppr_in(r, &L[i], xk(n, t));
     }
@@ -1953,14 +2035,24 @@ static void para_in(struct rd *r, struct rdoc *t, const struct xn *n, const stru
     const struct xn *pp = xk(n, "pPr");
     int l = CLAMP((int)xnum(pp, "lvl", 0), 0, 8);
     struct lv v = L[l];
+    v.level = l;
     ppr_in(r, &v, pp);
     struct para *p = rp_new(t, 0);
     struct pattr *a = &p->a;
     if (cell) *a = *cell;
     a->align = v.al;
+    memcpy(a->tab, v.tab, sizeof(a->tab));
     a->list = v.list;
     a->level = l;
     a->checked = v.checked;
+    a->mark = v.sign;
+    a->start = v.list == LS_NUMBER ? v.start : 0;
+    for (int i = t->np - 1; i >= 0 && a->start; i--) {  // every entry of the list has the number of the first one
+        const struct pattr *q = &t->p[i]->a;
+        if (q->list && q->level > l && same_box(q, a)) continue;
+        if (q->list == LS_NUMBER && q->level == l && q->mark == a->mark && same_box(q, a)) a->start = 0;
+        break;
+    }
     if (a->list) {
         float m = v.ml;
         if (v.in >= 0) m = v.ml + v.in + 14;
@@ -2029,6 +2121,7 @@ static void para_in(struct rd *r, struct rdoc *t, const struct xn *n, const stru
 static struct rdoc *text_in_box(struct rd *r, const struct xn *tx, const struct lv *L, color ink, bool sizes) {
     struct rdoc *t = box_text(L[0].font, L[0].size, L[0].fl, 0, L[0].al, 0, line_of(&L[0]));
     t->ink = ink ? ink : L[0].col;
+    t->tabs = L[0].tabs > 0 ? L[0].tabs : 72;
     t->lcol = r->t ? r->t->c[10] : 0;
     t->mark = L[0].mark;
     struct rstyle *s = &t->st[0];
@@ -2454,7 +2547,7 @@ static void tree_in(struct rd *r, struct ctx *c, const struct xn *tree, bool pla
 // Tables take their colours from a style that is named by a number. PowerPoint knows some styles by heart, so files may
 // leave them out.
 struct tst {
-    color whole, band, head, side, ink, headink;
+    color whole, band, head, side, ink, headink, grid;
     bool bold, lines;
 };
 
@@ -2472,7 +2565,10 @@ static struct tst table_style(struct rd *r, const char *id) {
         s.ink = col_of(r, xk(k, "wholeTbl/tcTxStyle"), 0);
         s.headink = col_of(r, xk(k, "firstRow/tcTxStyle"), s.ink);
         s.bold = yes(xa(xk(k, "firstRow/tcTxStyle"), "b"));
-        s.lines = !s.whole && xk(k, "wholeTbl/tcStyle/tcBdr/insideH/ln/solidFill");
+        const struct xn *l = xk(k, "wholeTbl/tcStyle/tcBdr/insideH/ln/solidFill");
+        if (!l) l = xk(k, "wholeTbl/tcStyle/tcBdr/insideV/ln/solidFill");
+        s.lines = l != NULL;
+        s.grid = col_of(r, l, 0);
         return s;
     }
     static const char *const M[] = { "{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}", "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}",
@@ -2491,8 +2587,8 @@ static struct tst table_style(struct rd *r, const char *id) {
     s.whole = mix(paper, c, 0.1f);
     s.band = mix(paper, c, 0.22f);
     s.head = c;
-    s.headink = r->t->c[1];
-    s.bold = true;
+    s.headink = s.grid = r->t->c[1];
+    s.bold = s.lines = true;
     return s;
 }
 
@@ -2516,8 +2612,10 @@ static void table_in(struct rd *r, struct ctx *c, const struct xn *t, struct obj
     struct rtable *g = rd_table(d, 0);
     g->ncol = 0;
     g->pad = 3.6f;
+    g->side = 7.2f;
     g->minh = 0;
     g->lines = s.lines;
+    g->grid = s.grid;
     u32 tid = g->id;
     float sum = 0, high = 0;
     for (struct xn *k = xk(t, "tblGrid/gridCol"); k; k = xnext(k)) {
@@ -2553,10 +2651,23 @@ static void table_in(struct rd *r, struct ctx *c, const struct xn *t, struct obj
             struct fl f = fill_in(r, cp);
             pict_free(f.pic);
             if (f.set) a.shade = f.a;
+            if (a.vjoin)  // a part of the cell above
+                for (int i = d->np - 1; i >= 0 && d->p[i]->a.row >= row - 1; i--)
+                    if (d->p[i]->a.row == row - 1 && d->p[i]->a.col == col) {
+                        a.shade = d->p[i]->a.shade;
+                        break;
+                    }
             if (!row && !col && xa(cp, "marT")) g->pad = clampf(pt(xnum(cp, "marT", 0)), 0, 40);
-            if (!a.vjoin && !(xa(cp, "anchor") && *xa(cp, "anchor") == 'c')) tops++;
-            else tops--;
-            if (fill_in(r, xk(cp, "lnB")).a || fill_in(r, xk(cp, "lnL")).a) g->lines = true;
+            if (!row && !col && xa(cp, "marL")) g->side = clampf(pt(xnum(cp, "marL", 0)), 0, 60);
+            const char *va = xa(cp, "anchor");
+            a.va = !va ? VC_TOP : *va == 'c' ? VC_MIDDLE : *va == 'b' ? VC_BOTTOM : VC_TOP;
+            tops += !a.vjoin && !a.va;
+            static const char *const E[] = { "lnB", "lnR", "lnL", "lnT" };
+            struct fl e = { 0 };
+            for (int i = 0; i < 4 && !e.set; i++)
+                if (xk(cp, E[i])) e = fill_in(r, xk(cp, E[i])), pict_free(e.pic);
+            if (e.set && e.a) g->lines = true, g->grid = e.a;
+            else if (e.set && !row && !col) g->lines = false;
             struct lv C[9];
             memcpy(C, L, sizeof(C));
             if (top || first)
@@ -2584,6 +2695,8 @@ static void table_in(struct rd *r, struct ctx *c, const struct xn *t, struct obj
         rd_push(d, p);
     }
     g->top = tops > 0;
+    for (int i = 0; i < d->np && !tops; i++)
+        if (d->p[i]->a.va == VC_MIDDLE) d->p[i]->a.va = 0;
     rd_ready(d);
     o->kind = OB_TABLE;
     o->ml = o->mr = o->mt = o->mb = 0;
@@ -2966,7 +3079,7 @@ static void slide_in(struct rd *r, int k) {
     xml_free(rels);
 }
 
-static int pptx_load(struct deck *d, struct zipf *z, char *err, int en) {
+int pptx_load(struct deck *d, struct zipf *z, char *err, int en) {
     struct xml *pr = zip_xml(z, "ppt/presentation.xml"), *rels = zip_xml(z, "ppt/_rels/presentation.xml.rels");
     const struct xn *root = pr ? xk(pr->root, "presentation") : NULL;
     if (!root) {
@@ -3081,12 +3194,12 @@ int deck_load(struct deck *d, const char *path, char *err, int en) {
         struct zipf *z = zip_open(b, n);
         if (!z) snprintf(err, en, "The file is damaged.");
         else {
-            k = pptx_load(d, z, err, en);
+            char *m = zip_get(z, "content.xml", NULL);
+            k = m ? odp_load(d, z, err, en) : pptx_load(d, z, err, en);
+            free(m);
             zip_close(z);
         }
-    } else if (n > 8 && !memcmp(b, "\xD0\xCF\x11\xE0", 4))
-        snprintf(err, en,
-            "This is the old .ppt format of PowerPoint 97, or a presentation with a password. Save it as .pptx first.");
+    } else if (n > 8 && !memcmp(b, "\xD0\xCF\x11\xE0", 4)) k = ppt97_load(d, (const u8 *)b, n, err, en);
     else snprintf(err, en, "This is not a presentation that Slides can read.");
     free(b);
     return k;

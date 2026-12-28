@@ -17,14 +17,10 @@ static void row_free(struct wrow *q) {
     }
 }
 
-static void chart_free(struct chart *k) {
-    if (k && !--k->ref) free(k);
-}
-
 void ws_free(struct ws *w) {
     if (!w || --w->ref) return;
     for (int i = 0; i < w->nrow; i++) row_free(w->row[i]);
-    for (int i = 0; i < w->nch; i++) chart_free(w->ch[i]);
+    for (int i = 0; i < w->nch; i++) chart_drop(w->ch[i]);
     for (int i = 0; i < w->nflt; i++) free(w->flt[i].hide);
     free(w->row);
     free(w->col);
@@ -183,22 +179,37 @@ int ws_find(const struct book *b, const char *name, int n) {
     return -1;
 }
 
+static struct chart *own_chart(struct ws *w, int i) {
+    if (w->ch[i]->ref > 1) {
+        struct chart *n = chart_copy(w->ch[i]);
+        w->ch[i]->ref--;
+        w->ch[i] = n;
+    }
+    return w->ch[i];
+}
+
+static void chart_moves(
+    struct book *b, int i, const int *map, int n) {  // of table i; map: the new numbers of the tables, -1 gone
+    for (int j = 0; j < b->s[i]->nch; j++) {
+        struct chart *k = b->s[i]->ch[j];
+        const struct cref *q;
+        bool any = k->sh >= 0 && k->sh < n && map[k->sh] != k->sh;
+        for (int m = 0; k->set && (q = cset_ref(k->set, m)); m++) any |= q->sh >= 0 && q->sh < n && map[q->sh] != q->sh;
+        if (!any) continue;
+        k = own_chart(own_ws(b, i), j);
+        if (k->sh >= 0 && k->sh < n) k->sh = map[k->sh];
+        struct cref *o;
+        if (own_set(k))
+            for (int m = 0; (o = cset_ref(k->set, m)); m++)
+                if (o->sh >= 0 && o->sh < n) o->sh = map[o->sh];
+    }
+}
+
 // tables from `at` on have moved by `by`; -1: the table at-1 is gone
 static void chart_sheets(struct book *b, int at, int by) {
-    for (int i = 0; i < b->ns; i++)
-        for (int j = 0; j < b->s[i]->nch; j++) {
-            struct chart *k = b->s[i]->ch[j];
-            if (k->sh < at - (by < 0)) continue;
-            struct ws *w = own_ws(b, i);
-            if (w->ch[j]->ref > 1) {
-                struct chart *n = copy_of(w->ch[j], sizeof(*n));
-                n->ref = 1;
-                w->ch[j]->ref--;
-                w->ch[j] = n;
-            }
-            k = w->ch[j];
-            k->sh = by < 0 && k->sh == at - 1 ? -1 : k->sh + by;
-        }
+    int n = b->ns + 1, map[n];
+    for (int i = 0; i < n; i++) map[i] = i >= at ? i + by : by < 0 && i == at - 1 ? -1 : i;
+    for (int i = 0; i < b->ns; i++) chart_moves(b, i, map, n);
 }
 
 static void put_ws(struct book *b, struct ws *w, int at) {
@@ -384,6 +395,7 @@ int bk_font(struct book *b, const char *name) {
         if (!strcasecmp(b->font[i], name)) return i;
     if (b->nfont >= 16) return 0;
     snprintf(b->font[b->nfont], sizeof(b->font[0]), "%s", name);
+    b->ft[b->nfont] = fnt_of(name);
     return b->nfont++;
 }
 
@@ -715,6 +727,8 @@ char *cell_source(struct book *b, int sh, int r, int c) {
 }
 
 int cell_text(struct book *b, int sh, int r, int c, char *o, int size, color *col, struct val *v) {
+    struct val own;
+    if (!v) v = &own;
     *v = bk_val(b, sh, r, c);
     if (v->t == V_NONE) {
         *o = 0;
@@ -730,6 +744,18 @@ const struct area *join_at(const struct ws *w, int r, int c) {
     for (int i = 0; i < w->njoin; i++)
         if (r >= w->join[i].r0 && r <= w->join[i].r1 && c >= w->join[i].c0 && c <= w->join[i].c1) return &w->join[i];
     return NULL;
+}
+
+void across_in(struct ws *w, struct across *g, int r, int c, bool on, bool text) {
+    if (g->on && on && !text && r == g->r && c == g->c1 + 1) {
+        g->c1 = c;
+        return;
+    }
+    if (g->on && g->c1 > g->c0) {
+        w->join = realloc(w->join, (w->njoin + 1) * sizeof(*w->join));
+        w->join[w->njoin++] = (struct area){ g->r, g->c0, g->r, g->c1 };
+    }
+    *g = (struct across){ r, c, c, on && text && r >= 0 };
 }
 
 void area_join(struct book *b, int sh, struct area g, bool on) {
@@ -797,16 +823,6 @@ static void rewrite(struct book *b, struct shift *s, int target) {
     b->gen++;
 }
 
-static struct chart *own_chart(struct ws *w, int i) {
-    if (w->ch[i]->ref > 1) {
-        struct chart *n = copy_of(w->ch[i], sizeof(*n));
-        n->ref = 1;
-        w->ch[i]->ref--;
-        w->ch[i] = n;
-    }
-    return w->ch[i];
-}
-
 static void spans(struct book *b, int sh, bool rows, int at, int n) {  // what else knows places in the table
     struct ws *w = own_ws(b, sh);
     int lim = rows ? MAXROW : MAXCOL, k = 0;
@@ -844,11 +860,18 @@ static void spans(struct book *b, int sh, bool rows, int at, int n) {  // what e
     int *f = rows ? &w->fr : &w->fc;
     if (at < *f) *f = MAX(n > 0 ? *f + n : MAX(at, *f + n), 0);
     for (int i = 0; i < b->ns; i++)
-        for (int j = 0; j < b->s[i]->nch; j++)
-            if (b->s[i]->ch[j]->sh == sh) {
-                struct chart *q = own_chart(own_ws(b, i), j);
-                SPAN(q->data);
-            }
+        for (int j = 0; j < b->s[i]->nch; j++) {
+            struct chart *q = b->s[i]->ch[j];
+            struct cref *o;
+            bool any = q->sh == sh;
+            for (int m = 0; q->set && (o = cset_ref(q->set, m)); m++) any |= o->sh == sh;
+            if (!any) continue;
+            q = own_chart(own_ws(b, i), j);
+            if (q->sh == sh) SPAN(q->data);
+            if (own_set(q))
+                for (int m = 0; (o = cset_ref(q->set, m)); m++)
+                    if (o->sh == sh) SPAN(o->g);
+        }
 #undef SPAN
 }
 
@@ -1003,8 +1026,9 @@ void ws_copy(struct book *b, int sh) {
                     q->c[i].f = f;
                 }
         }
-    for (int j = 0; j < w->nch; j++)
-        if (w->ch[j]->sh == sh) own_chart(w, j)->sh = sh + 1;
+    int map[b->ns];
+    for (int i = 0; i < b->ns; i++) map[i] = i == sh ? sh + 1 : i;
+    chart_moves(b, sh + 1, map, b->ns);
     b->cur = sh + 1;
     b->gen++;
 }
@@ -1018,11 +1042,7 @@ void ws_move(struct book *b, int from, int to) {
     memmove(b->s + to + 1, b->s + to, (n - 1 - to) * sizeof(*b->s));
     b->s[to] = w;
     b->cur = map[b->cur];
-    for (int i = 0; i < n; i++)
-        for (int j = 0; j < b->s[i]->nch; j++) {
-            int k = b->s[i]->ch[j]->sh;
-            if (k >= 0 && k < n && map[k] != k) own_chart(own_ws(b, i), j)->sh = map[k];
-        }
+    for (int i = 0; i < n; i++) chart_moves(b, i, map, n);
     b->gen++;
 }
 

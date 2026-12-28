@@ -146,6 +146,7 @@ void of_pick(int what, const char *title, const char *exts) {
     O->pick_for = what;
     k->save = what == PICK_SAVE || what == PICK_EXPORT;
     k->exts = what >= PICK_OTHER ? exts : O->reads;
+    k->kinds = what == PICK_SAVE ? O->kinds : NULL;
     static char open_title[60];
     snprintf(open_title, sizeof(open_title), "Open a %s", O->what);
     k->title = what == PICK_OPEN ? open_title
@@ -215,7 +216,8 @@ int of_bar(struct ui *u, struct rect *b, bool undo, bool redo) {
         if (b->w > 260 && button(u, center(cut_right(b, 76), 70, 29), "download|PDF", 0)) r = OF_PDF;
     }
     text_in(u->c, inset2(*b, 10, 0), A_CENTER, F_BOLD, T.fs,
-        O->start ? O->title : sfmt("%s%s", O->dirty() ? "• " : "", O->name), u->state & 1 ? T.text : T.dim);
+        O->start ? sfmt("Vectra Office %s", O->title) : sfmt("%s%s", O->dirty() ? "• " : "", O->name),
+        u->state & 1 ? T.text : T.dim);
     return r;
 }
 
@@ -481,7 +483,9 @@ void of_end(struct ui *u) {
     }
     say_frame(u);
     if (!O->win->closing)
-        win_title(O->win, O->start ? O->title : sfmt("%s%s — %s", O->dirty() ? "• " : "", O->name, O->title));
+        win_title(O->win,
+            O->start ? sfmt("Vectra Office %s", O->title)
+                     : sfmt("%s%s — %s", O->dirty() ? "• " : "", O->name, O->title));
 }
 
 static bool may_close(void *data) {
@@ -507,7 +511,7 @@ int of_main(struct office *o, int c, char **v, void (*frame)(struct ui *, void *
         } else if (O->start) of_open(v[i]);
         else launch(sfmt("%s %s", O->app, shell_quote(v[i])));
     }
-    O->win = win_open(O->title, O->app, 1000, 720, 0, frame, NULL);
+    O->win = win_open(sfmt("Vectra Office %s", O->title), O->app, 1000, 720, 0, frame, NULL);
     O->win->may_close = may_close;
     return app_run();
 }

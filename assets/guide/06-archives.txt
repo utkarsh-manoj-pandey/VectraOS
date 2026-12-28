@@ -1,0 +1,93 @@
+# Archives and checksums
+@tar
+Packs folders into one file, and unpacks them. One of -c, -x and -t is needed.
+-c makes an archive
+-x unpacks it
+-t lists what is inside
+-f the name of the archive
+-z packed with gzip (when unpacking it notices that itself)
+-v says what it does
+-C in this folder
+-p keeps the rights exactly
+-O prints the files instead of writing them
+--strip-components leaves out so many folders at the start of the names
+--exclude leaves out what has such a name
+$ tar -czf documents.tar.gz Documents :: pack
+$ tar -tf Downloads/project.tar.gz :: look inside
+$ tar -xf Downloads/project.tar.gz -C Projects :: unpack into Projects
+~ zip gzip archiver
+@zip
+Packs files into a zip archive, which every other system can open too.
+-r folders with everything inside
+-q says nothing
+* -0 only stores; larger numbers up to -9 pack smaller
+$ zip -r documents.zip Documents
+~ unzip tar
+@unzip
+Unpacks zip archives.
+-l only lists what is inside
+-d into this folder
+-o replaces files without asking
+-n never replaces files
+-p prints the files instead of writing them
+-q says nothing
+$ unzip -l Downloads/pictures.zip
+$ unzip -o Downloads/pictures.zip -d Pictures
+~ zip archiver
+@gzip
+Packs single files: letter.txt becomes letter.txt.gz.
+-d unpacks
+-k keeps the file as well
+-c prints the result, the file stays
+-f replaces files without asking
+-t only checks whether the archive is all right
+-n does not write down name and time
+* -1 fast, -9 small
+$ gzip -kf Documents/letter.txt && ls Documents
+~ gunzip zcat tar
+@gunzip
+Unpacks .gz files.
+-k keeps the packed file as well
+-c prints the result, the file stays
+-f replaces files without asking
+$ gzip -kf Documents/letter.txt && gunzip -kf Documents/letter.txt.gz
+~ gzip
+@zcat
+Prints packed text files without unpacking them.
+$ gzip -c Documents/letter.txt > l.gz && zcat l.gz | head -n 2
+~ gzip less
+@sha256sum
+Calculates a fingerprint of a file. Two files with the same one are the same. Use it to check downloads.
+-c checks a list that was made this way
+$ sha256sum Downloads/data.bin
+$ sha256sum Documents/*.txt > sums && sha256sum -c sums :: write down, and check later
+~ sha512sum cmp
+@sha512sum
+A longer fingerprint than sha256sum.
+-c checks a list that was made this way
+$ sha512sum Downloads/data.bin
+~ sha256sum
+@sha384sum
+Another length of fingerprint.
+-c checks a list that was made this way
+$ sha384sum Downloads/data.bin
+~ sha256sum
+@sha224sum
+Another length of fingerprint.
+-c checks a list that was made this way
+$ sha224sum Downloads/data.bin
+~ sha256sum
+@sha1sum
+An old fingerprint, good against accidents, not against attackers.
+-c checks a list that was made this way
+$ sha1sum Downloads/data.bin
+~ sha256sum
+@md5sum
+A very old fingerprint, good against accidents, not against attackers.
+-c checks a list that was made this way
+$ md5sum Downloads/data.bin
+~ sha256sum
+@crc32
+A short checksum, as zip archives use it.
+$ crc32 Downloads/data.bin
+~ sha256sum

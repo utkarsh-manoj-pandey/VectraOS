@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Starts a live system with the desktop, runs a hostile app (tests/boxed.c) that is locked in like the browser, and checks that neither the
-desktop nor the system service lets it out. Needs build/desk.iso (or ISO=...)."""
+desktop nor the system service lets it out. Needs build/vectra-small.iso (or ISO=...)."""
 
 import http.server, os, pathlib, re, socket, subprocess, sys, tempfile, threading
 
 R = pathlib.Path(__file__).resolve().parent.parent
-ISO = os.environ.get("ISO", str(R / "build/desk.iso"))
+ISO = os.environ.get("ISO", str(R / "build/vectra-small.iso"))
 subprocess.run(["make", "-s", "-j6", "build/user/boxed"], cwd=R, check=True)
 said, lock = [], threading.Lock()
 

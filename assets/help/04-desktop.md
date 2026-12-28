@@ -21,7 +21,7 @@ Right-click an app in the dock to keep it there or take it out. A dot below it m
 
 ## Widgets and icons
 
-[Widgets](run:settings%20widgets) are the clock, calendar, system and note cards on the desktop. Drag them where you like. Files in the folder “Desktop” appear as icons.
+[Widgets](run:settings%20widgets) are cards on the desktop: clocks, calendar, system, storage, battery, player, what you copied, network speed, the latest note, a quote for every day, today’s tasks, water, a picture frame, the moon, and how much of the year has passed. Drag them where you like; a right click removes one. Files in the folder “Desktop” appear as icons.
 
 ## Messages
 

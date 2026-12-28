@@ -132,7 +132,7 @@ sha256sum < /tmp/piece > ~/sum
 """
 REFUSED = r"""
 lang " after the refused update"
-is "the languages alone" "$(ls /packs | tr '\n' ' ')" "lang langs.img "
+is "the languages alone" "$(cd /packs; echo lang*)" "lang langs.img"
 is "the beginning of the large file" "$(head -c 64M ~/big | sha256sum)" "$(cat ~/sum)"
 is "the end of the large file" "$(tail -c 64M ~/big | sha256sum)" "$(cat ~/sum)"
 """

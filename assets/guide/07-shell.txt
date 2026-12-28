@@ -1,0 +1,344 @@
+# The shell itself
+@cd shell
+= Go to another folder
+: cd [FOLDER]
+Without a name it goes home. .. is the folder above, - the one you were in before, ~ your home.
+$ cd Documents && pwd
+$ cd - || true
+$ cd ..
+~ pwd ls
+@pwd
+= Print the folder you are in
+: pwd
+$ pwd
+~ cd realpath
+@echo
+= Print words
+: echo [-n] [-e] [WORD...]
+-n without a new line at the end
+-e \n \t and so on mean new line, tab …
+$ echo "Hello $USER"
+$ echo -e "one\ttwo\nthree"
+~ printf cat
+@printf
+= Print in a given form
+: printf FORMAT [WORD...]
+%s stands for a word, %d for a number, %.2f for a number with two places, %5s makes it 5 wide. \n is a new line.
+$ printf '%-10s %5.2f\n' apples 1.5 pears 12.25
+~ echo
+@test
+= Check something: files, words, numbers
+: test CHECK  or  [ CHECK ]
+Says nothing, but && and if can use the answer.
+* -e FILE it exists; -f a file, -d a folder, -L a link, -s not empty
+* -r -w -x you may read, write, run it
+* -z WORD the word is empty; -n it is not
+* A = B the same words; != not the same
+* A -eq B the same numbers; -ne not, -lt less, -le less or equal, -gt greater, -ge greater or equal
+* A -nt B file A is newer; -ot older
+* ! CHECK turns the answer round
+$ [ -d Documents ] && echo there is a folder
+$ if [ 3 -lt 5 ]; then echo less; fi
+~ if expr
+@[ shell
+= The same as test, with a ] at the end
+: [ CHECK ]
+$ [ -n "$HOME" ] && echo "home is known"
+~ test
+@true
+= Do nothing, and say it went well
+: true
+$ true && echo yes
+~ false
+@false
+= Do nothing, and say it went wrong
+: false
+$ false || echo no
+~ true
+@: shell
+= Do nothing
+: : [WORD...]
+Useful where a command has to stand, and to set variables that are empty: ${NAME:=value}
+$ : "${EDITOR:=edit}"; echo $EDITOR
+~ true
+@export shell
+= Give a variable to the programs you start
+: export NAME[=VALUE]...
+$ export EDITOR=nano; env | grep EDITOR
+~ env set unset
+@readonly shell
+= Make a variable that cannot be changed any more
+: readonly NAME[=VALUE]...
+$ readonly PLANET=Earth; echo $PLANET
+~ export
+@local shell
+= A variable that exists only inside a function
+: local NAME[=VALUE]...
+$ twice() { local n=$1; echo $((n * 2)); }; twice 21
+~ return
+@unset shell
+= Forget a variable or a function
+: unset [-f] NAME...
+-f a function
+$ X=1; unset X; echo "${X:-gone}"
+~ export
+@set shell
+= Show all variables, change how the shell works, or set $1 $2 …
+: set [-euxfn] [-o NAME] [--] [WORD...]
+-e the script ends at the first error
+-u variables that do not exist are an error
+-x prints every command before it runs
+-f no patterns for file names
+-n only reads commands, does not run them
+-o the same by name: errexit, nounset, xtrace, noglob, noexec, pipefail; + instead of - switches off
+$ set -- one two three; echo $2
+$ (set -x; echo hello)
+~ shift export
+@shift shell
+= Throw away $1, so that $2 becomes $1
+: shift [N]
+$ set -- a b c; shift; echo $1
+~ set getopts
+@exit shell
+= Leave the shell or the script
+: exit [NUMBER]
+0 means that everything went well.
+$ (exit 3) || echo "it said $?"
+~ return
+@return shell
+= Leave a function
+: return [NUMBER]
+$ f() { return 2; }; f || echo $?
+~ exit local
+@break shell
+= Leave a loop
+: break [N]
+With a number so many loops at once.
+$ for i in 1 2 3; do [ $i = 2 ] && break; echo $i; done
+~ continue for
+@continue shell
+= Go on with the next round of a loop
+: continue [N]
+$ for i in 1 2 3; do [ $i = 2 ] && continue; echo $i; done
+~ break for
+@eval shell
+= Put words together and run them as a command
+: eval WORD...
+$ c="echo hi"; eval $c
+~ source
+@source shell
+= Run the commands of a file in this shell
+: source FILE  or  . FILE
+Variables and folders it changes stay changed, unlike with sh FILE.
+$ echo 'COLOUR=green' > colours; source ./colours; echo $COLOUR
+~ sh
+@. shell
+= The same as source
+: . FILE
+$ echo 'N=5' > n.sh; . ./n.sh; echo $N
+~ source
+@read shell
+= Read a line into variables
+: read [-r] [-p QUESTION] [-s] [-t SECONDS] NAME...
+-r backslashes have no meaning
+-p asks this first
+-s does not show what is typed
+-t gives up after so many seconds
+$ echo "Asha 12" | while read -r name n; do echo "$name has $n"; done
+$! read -p "Your name: " name
+~ echo
+@trap shell
+= Do something when the script ends or gets a signal
+: trap COMMAND SIGNAL...
+EXIT is the end of the script.
+$ (trap 'echo bye' EXIT; echo working)
+~ kill exit
+@jobs shell
+= List what runs in the background
+: jobs
+$ sleep 1 & jobs; wait
+~ fg bg wait
+@fg shell
+= Bring a job to the front
+: fg [%N]
+Ctrl+Z puts a program to sleep, fg wakes it up again.
+$! fg
+~ bg jobs
+@bg shell
+= Let a sleeping job go on in the background
+: bg [%N]
+$! bg
+~ fg jobs
+@wait shell
+= Wait until jobs in the background have ended
+: wait [PID...]
+$ sleep 0.2 & wait && echo done
+~ jobs
+@alias shell
+= Give a command another name
+: alias [NAME=COMMAND...]
+Put lines like that into ~/.vshrc and they are there every time. These exist already: ll, la, and .. for "cd ..".
+$ alias today='date +%F'
+$ alias
+~ unalias
+@unalias shell
+= Forget an alias
+: unalias NAME...
+$ alias x=ls; unalias x
+~ alias
+@umask shell
+= Which rights new files do NOT get
+: umask [NUMBER]
+022: others may read but not write. 077: nobody else may do anything.
+$ umask
+~ chmod
+@type shell
+= Tell what a word is: program, function, alias, part of the shell
+: type NAME...
+$ type cd ls
+~ which command
+@command shell
+= Run a program, even if there is an alias or function with this name
+: command [-v] NAME [WORD...]
+-v only tells what would run; good for "is it installed?"
+$ command -v tar
+~ type which
+@getopts shell
+= Take options like -a apart in a script
+: getopts LETTERS NAME
+A letter with a colon wants a word: "o:v" are -o WORD and -v.
+$ set -- -v -o out; while getopts o:v k; do echo "$k $OPTARG"; done
+~ shift
+@times shell
+= How much processor time the shell and its programs have used
+: times
+$ times
+~ time
+@ulimit shell
+= Limits for programs: open files, size, processes
+: ulimit [-a] [-n NUMBER] ...
+-a all limits
+-n how many files may be open at once
+$ ulimit -n
+~ set
+@history shell
+= What you have typed before
+: history [-c] [N]
+The up key brings it back; Ctrl+R searches in it.
+-c forgets everything
+$ history || true
+~ alias
+@help shell
+= List what is built into the shell
+: help
+The app Help, about the desktop, opens with /bin/help.
+$ help
+$! /bin/help
+~ man guide assistant
+@hash shell
+= Nothing to do on VectraOS
+: hash
+Other shells keep a list of places of programs and empty it with hash -r. Here it is only there for old scripts.
+$ hash -r
+~ which
+@if shell
+= Do something only when a command says yes
+: if COMMAND; then …; [elif COMMAND; then …;] [else …;] fi
+$ if grep -q garden Documents/letter.txt; then echo found; else echo no; fi
+~ test case
+@for shell
+= Do something for each word
+: for NAME in WORD...; do …; done
+$ for f in Documents/*.txt; do wc -l "$f"; done
+$ for i in $(seq 3); do echo "number $i"; done
+~ while seq
+@while shell
+= Repeat as long as a command says yes
+: while COMMAND; do …; done
+until does the same as long as it says no.
+$ i=3; while [ $i -gt 0 ]; do echo $i; i=$((i - 1)); done
+~ for until read
+@until shell
+= Repeat until a command says yes
+: until COMMAND; do …; done
+$ n=0; until [ $n = 2 ]; do n=$((n + 1)); echo $n; done
+~ while
+@case shell
+= Choose by patterns
+: case WORD in PATTERN) …;; … esac
+$ case song.mp3 in *.mp3) echo music;; *) echo something else;; esac
+~ if
+@function shell
+= Make a command of your own
+: NAME() { …; }
+$1, $2 are the words behind it, $# how many, "$@" all of them.
+$ hello() { echo "Hello $1"; }; hello Asha
+~ return local alias
+@seq
+Counts.
+-w with zeros in front, so that all are equally long
+-s what stands between the numbers
+-f in this form, for example %.2f
+$ seq 1 2 9 :: 1 3 5 7 9
+$ seq -w 8 11
+~ for
+@expr
+Calculates in old scripts. $(( )) and calc are easier.
+$ expr 6 \* 7
+~ calc test
+@calc
+A calculator. Without a sum it asks for one after the other.
+$ calc 'sqrt(2) * 3'
+$ calc '15% of 80' || calc '80 * 0.15'
+~ calculator expr
+@factor
+Takes numbers apart into primes.
+$ factor 2026
+~ calc
+@yes
+Prints a line again and again. It answers all questions of another command.
+$ yes | head -n 3
+$! yes | rm -i *.tmp
+~ rm
+@xargs
+Takes lines from another command and hangs them onto this one.
+-n so many at a time
+-I puts them where this text stands
+-P so many at the same time
+-0 the names end with a zero (find -print0), safe for names with spaces
+-r does nothing when nothing comes
+-t shows every command first
+$ ls Pictures | xargs -n 1 echo picture:
+$ find . -name "*.txt" -print0 | xargs -0 wc -l
+$ seq 4 | xargs -P 4 -I N echo job N
+~ find
+@man
+Shows the text of Vectra System Guide about a command. Space turns the page, q ends it.
+-k all commands that have to do with a word
+$ man tar
+$ man -k archive
+~ guide help
+@sh shell
+= The shell of VectraOS
+: sh [-c COMMAND] [SCRIPT [WORD...]]
+Reads commands and runs them. It understands the language of sh and most of what Bash adds. Its other name is vsh. ~/.vshrc is read at every start.
+-c runs this command and ends
+$ sh -c 'echo $((6 * 7))'
+$ printf 'echo "$1 is great"\n' > say.sh; sh say.sh VectraOS
+~ source chmod
+@vsh shell
+= The same as sh
+: vsh [-c COMMAND] [SCRIPT [WORD...]]
+$! vsh
+~ sh
+@box shell
+= The program that holds most of the small commands
+: box [COMMAND [WORD...]]
+ls, cp, grep and more than a hundred others are one program with many names. "box" lists them, "box ls" runs one.
+$ box | head -n 3
+~ sh
+@box-list shell
+= Lists all commands of the program box
+: box-list
+$! box-list
+~ box

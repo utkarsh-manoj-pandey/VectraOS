@@ -2,7 +2,7 @@
 <h1 align="center">VectraOS</h1>
 <p align="center">A desktop operating system written from scratch: own kernel, own file system, own desktop, own apps.<br>It starts in about two seconds and is at home in 512 MB of memory.</p>
 
-![The VectraOS desktop with the file manager and a terminal: 46 MB of 511 MB in use](docs/pictures/desktop.jpg)
+![The VectraOS desktop with the file manager](docs/pictures/desktop.jpg)
 
 VectraOS is not a Linux distribution. The kernel, the drivers, the network stack, the file system, the window system, the browser engine, the office apps and the installer in this repository were all written for it. The kernel speaks the same language as Linux at one place only, the system call interface, so that unmodified compilers and interpreters (GCC, CPython, OpenJDK, Go, Rust, Node.js) run on it.
 
@@ -11,9 +11,9 @@ It is a side project to show that a complete operating system can be built like 
 | | |
 |---|---|
 | **Processor** | any 64-bit Intel or AMD processor, all cores |
-| **Memory** | 512 MB are enough; the desktop with a few windows open uses about 45 MB; all memory you have is used |
+| **Memory** | 512 MB are enough; the desktop itself uses about 35 MB, on a computer with 24 GB as well; all memory you have is used |
 | **Storage** | runs from a USB stick without touching the disk; installs on 4 GB, with or without encryption |
-| **ISO** | about 730 MB with all programming languages, 18 MB without |
+| **ISO** | about 750 MB with all programming languages, 42 MB without |
 | **Start** | BIOS and UEFI, from a disk, a stick or a disc; about 2 seconds to the desktop in a virtual machine |
 | **Licence** | [GPL, version 3 or later](LICENSE) |
 
@@ -23,11 +23,14 @@ It is a side project to show that a complete operating system can be built like 
 |---|---|
 | ![](docs/pictures/forge.jpg) **Forge**, the code editor, runs a Python program | ![](docs/pictures/veil.jpg) **Veil**, the browser, with its own page engine |
 | ![](docs/pictures/office.jpg) **Writer** and **Sheets** side by side | ![](docs/pictures/installer.jpg) The **installer** encrypts the disk if you like |
-| ![](docs/pictures/launcher.jpg) The **launcher** finds apps, files and settings, and calculates | ![](docs/pictures/monitor.jpg) **System Monitor** |
+| ![](docs/pictures/vectraoffice.jpg) The start page of **Vectra Office** | ![](docs/pictures/imagestudio.jpg) **Image Studio** |
+| ![](docs/pictures/games.jpg) **Game Studio** has 32 games | ![](docs/pictures/ambience.jpg) **Ambience** plays sounds that are computed, not recorded |
+| ![](docs/pictures/wellbeing.jpg) **Wellbeing**: diary, plans, water, breathing | ![](docs/pictures/monitor.jpg) **System Monitor**: the whole system uses 38 MB here |
+| ![](docs/pictures/launcher.jpg) The **launcher** finds apps, files and settings, and calculates | |
 
-![Four of the 14 themes: Daylight, Neon Night, Sakura and Dunes](docs/pictures/looks.jpg)
+![Four of the 26 themes: Daylight, Neon Night, Sakura and Dunes](docs/pictures/looks.jpg)
 
-Four of 14 themes. A theme changes wallpaper, colours, icons, panel, window buttons, pointer, sounds, start picture and login screen at once, and every part can be changed on its own.
+Four of 26 themes. A theme changes wallpaper, colours, icons, panel, window buttons, pointer, sounds, start picture and login screen at once, and every part can be changed on its own.
 
 ## Try it
 
@@ -44,7 +47,7 @@ VirtualBox and VMware should work too, but were not tested: type “Other/Unknow
 
 ```sh
 lsblk                                                                      # find the name of the stick, for example sdb
-sudo dd if=vectraos-1.0-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync
+sudo dd if=vectraos-1.1-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
 
 On Windows use [Rufus](https://rufus.ie) in DD mode or [balenaEtcher](https://etcher.balena.io). Switch off Secure Boot, start the computer from the stick, and you are on the desktop. Nothing on the computer is changed until you start **Install VectraOS** and confirm its last page.
@@ -55,14 +58,17 @@ On Windows use [Rufus](https://rufus.ie) in DD mode or [balenaEtcher](https://et
 
 **Desktop.** Windows with snapping, workspaces, panel, dock, launcher with search and calculator, notifications, quick settings, widgets, lock screen, clipboard, drag and drop, 27 keyboard layouts, sounds. Everything is drawn in software, animated, and scales to high resolution screens.
 
-| Group | Apps |
-|---|---|
-| Internet | **Veil**: tabs, downloads, reader for HTML, CSS (flexbox and grid) and SVG. It never contacts about 230 known trackers, removes tracking parts from addresses, forgets cookies and history when it is closed, and runs locked in: even a broken page cannot read your files. It has no JavaScript |
-| Office | **Writer** (docx, odt, rtf, HTML, Markdown, PDF), **Sheets** (xlsx, ods, csv; 197 functions, charts, conditional formats), **Slides** (pptx, templates, transitions, slide show), **Notes**, **Calendar** with reminders |
-| Programming | **Forge**: 53 languages highlighted, 16 with a Run button, projects, search in all files, several cursors, command palette, built-in terminal; **Languages** shows what is installed |
-| Pictures, sound, film | **Images**, **Paint**, **Screenshot**, **Recorder** (screen with sound), **Camera** (photos and films), **Video**, **Music** |
-| Tools | **Files**, **Terminal**, **Calculator** (scientific, programmer, graphs, units), **Clock** (alarms, timer, stopwatch), **Archives**, **Disks**, **System Monitor**, **Settings** (19 pages), **Help** |
-| Games | 2048, Mines, Snake |
+| Group | Apps | Memory |
+|---|---|---|
+| Internet | **Veil**: tabs, downloads, reader for HTML, CSS (flexbox and grid) and SVG. It never contacts about 230 known trackers, removes tracking parts from addresses, forgets cookies and history when it is closed, and runs locked in: even a broken page cannot read your files. It has no JavaScript. **Vectra Maps**: OpenStreetMap with search, routes for car, bike and walking, own places, GPX, and what you have seen stays on the disk for later | Maps below 30 MB |
+| Vectra Office | One start page for **Writer** (docx, odt, rtf, epub, HTML, Markdown, PDF; reads doc), **Sheets** (xlsx, ods, csv; 197 functions, charts, conditional formats; reads xls) and **Slides** (pptx, odp, templates, transitions, slide show; reads ppt), all with a ribbon. **Documents**: reads PDF and signs, marks, fills in, sorts and changes it. **Converter**: every usual kind of document into every other, also many at once | a few MB each |
+| Studios | **Image Studio**: looks, light and colour, curves, effects, retouching, hiding faces, text and shapes, many pictures at once, all usual formats. **Video Studio**: several tracks, cuts, transitions, titles, looks, sound, export as MP4 and more. **DB Studio**: SQLite with tables to edit, SQL editor, diagram. **Game Studio**: 32 games | below 50, 100, 20 and 10 MB |
+| Programming | **Forge**: 53 languages highlighted, 16 with a Run button, projects, outline, problems, two files side by side, search in all files, several cursors, command palette, built-in terminal; **Languages** shows what is installed | |
+| Every day | **Wellbeing**: diary, planner, meals, tasks, water, breathing, memory games. **Ambience**: 41 sounds of nature and places, computed, mixed by you. **Clock** (alarms, timer, world clock), **Calendar**, **Notes**, **Notepad**, **Dictionary** with 161 000 words, **Passwords** (encrypted, with codes for the second step) | below 5 MB, Wellbeing and Ambience below 20 |
+| Pictures, sound, film | **Images**, **Paint**, **Screenshot**, **Recorder** (screen with sound), **Sound Recorder**, **Camera** (photos and films), **Video**, **Music** | |
+| Tools | **Files**, **Terminal**, **Calculator**, **Archives**, **Disks**, **Cleaner**, **Antivirus**, **System Monitor**, **Settings** (19 pages), **Help**, **System Guide** (every command with examples to try), **OS Assistant** (answers questions about the system and does what you ask, without a network) | |
+
+The memory of the apps is what each one uses by itself in a running system; the limits are checked.
 
 **Programming languages.** With 4 GB of memory or less the light version starts by itself, and you are asked before a full one is used, because large programs could run out of memory. With more than 4 GB you simply choose.
 
@@ -74,7 +80,7 @@ On Windows use [Rufus](https://rufus.ie) in DD mode or [balenaEtcher](https://et
 | Java | OpenJDK 25 | **Micro Java** |
 | JavaScript, TypeScript | Node.js 26 with npm, TypeScript 6 | QuickJS |
 | Rust | rustc and Cargo 1.100 | **Micro Rust** |
-| Go, Ruby, Perl, PHP, Lua, SQL | Go 1.27, Ruby 4.0, Perl 5.44, PHP 8.5, Lua 5.5, SQLite 3.55 | Lua 5.5 |
+| Go, Ruby, Perl, PHP, Lua, SQL | Go 1.27, Ruby 4.0, Perl 5.44, PHP 8.5, Lua 5.5, SQLite 3.55 | Lua 5.5, SQLite 3.55 |
 
 Micro Java, Micro C++ and Micro Rust are interpreters of our own (`user/micro/`). They start a program at once, without compiling it, need about 15 MB of memory, and know the language that is taught and used every day: classes, generics, closures, exceptions, pattern matching, threads and the usual library.
 
@@ -90,11 +96,14 @@ Micro Java, Micro C++ and Micro Rust are interpreters of our own (`user/micro/`)
 | USB | computers since about 2012 (USB 3 controllers, xHCI), hubs, keyboards, mice, sticks |
 | Network | wired: Intel (e1000, e1000e family), Realtek (RTL8139, RTL8168), virtio; phones as a modem through USB (tethering) |
 | Sound | Intel HD Audio, AC'97 |
+| Keyboard, touchpad | USB, PS/2, and the I²C kind that most laptops since about 2015 have inside (HID over I²C), with gestures of two and three fingers |
+| Battery | level, time left and health on computers with the usual ACPI batteries |
+| Films | MP4, MKV, WebM, MOV and AVI with H.264, H.265, VP8, VP9, MPEG and many older kinds (not AV1); the processor unpacks them |
 | Camera | USB cameras of the usual kind (UVC, with JPEG, YUYV or NV12), which most built-in ones are too |
 | Graphics | a picture on every card, in the resolution that the firmware chose; the processor draws |
 | **Wi-Fi, Bluetooth** | **no.** Each chip needs its own large driver and firmware of its maker. The way around: connect a phone with a USB cable and switch on USB tethering |
 | **3D graphics, video acceleration** | **no** |
-| **Sleep, battery level** | **no** |
+| **Sleep** | **no**; closing the lid locks the screen and switches it off |
 | **Secure Boot** | **no**, switch it off |
 | ARM computers | not yet |
 
@@ -114,7 +123,7 @@ On Arch and Manjaro, `make setup` fetches QEMU and xorriso into `.toolchain/` by
 
 | Command | What it does |
 |---|---|
-| `make iso-small` | the ISO without the full programming languages, 18 MB |
+| `make iso-small` | the ISO without the full programming languages, 42 MB |
 | `python3 tools/run.py --disk my.img` | the window with an empty virtual disk, to try the installer |
 | `make check` | the quick tests |
 | `python3 tools/format.py` | formats the C and Python sources with clang-format and ruff, always the same versions |

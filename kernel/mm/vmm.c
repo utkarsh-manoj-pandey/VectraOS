@@ -91,8 +91,11 @@ static void kmap_range(u64 va, u64 pa, u64 len, u64 flags, bool big) {
 
 void vmm_init(void) {
     struct limine_memmap_response *mm = memmap_request.response;
-    kernel_pml4_phys = page_to_phys(alloc_page(GFP_ZERO));
-    u64 *top = phys_to_virt(kernel_pml4_phys);
+    struct page *pml4 = alloc_page(GFP_ZERO);
+    u64 *top = page_virt(pml4), *old = phys_to_virt(READ_CR(3) & PTE_ADDR);
+    int array = ((u64)page_array >> 39) & 511;
+    top[array] = old[array];  // pmm_init() has made this part already
+    kernel_pml4_phys = page_to_phys(pml4);
     // Processes copy the kernel half of the top-level table, so every slot the kernel will ever use must exist now.
     u64 hi = max_pfn << PAGE_SHIFT;
     for (u64 i = 0; i < mm->entry_count; i++)
@@ -414,6 +417,16 @@ static void for_each_pte(struct mm *mm, struct vma *v, u64 start, u64 end, pte_f
             if (*p) fn(mm, v, va, p, arg);
         }
     }
+}
+
+static void tally_pte(struct mm *mm, struct vma *v, u64 va, u64 *pte, void *arg) {
+    u64 *n = arg, e = *pte;
+    if (e & PTE_P) n[!(e & PTE_SPECIAL) && !(phys_to_page(e & PTE_ADDR)->flags & PG_ANON)] += !(e & PTE_SPECIAL);
+    else if (e & PTE_SWAP) n[2]++;
+}
+
+void mm_tally(struct mm *mm, struct vma *v, u64 n[3]) {
+    if (!(v->flags & VM_PFN)) for_each_pte(mm, v, v->start, v->end, tally_pte, n);
 }
 
 static void sync_dirty(struct vma *v, u64 e) {

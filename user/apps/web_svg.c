@@ -712,3 +712,23 @@ struct node *svg_parse(struct arena *a, const char *s, size_t n) {
         if (k->tag == T_svg) return k;
     return NULL;
 }
+
+// a file, for the programs that show pictures: at least so large that it looks good on a whole screen
+bool svg_more(const void *data, size_t n, int *w, int *h, struct image **m) {
+    const char *s = data;
+    size_t i = 0;
+    if (n > 3 && !memcmp(s, "\xEF\xBB\xBF", 3)) i = 3;
+    while (i < n && isspace((u8)s[i])) i++;
+    if (i >= n || s[i] != '<' || n > 32 << 20 || !memmem(s, MIN(n, (size_t)65536), "<svg", 4)) return false;
+    struct arena a = { 0 };
+    struct node *k = svg_parse(&a, s, n);
+    float x = 0, y = 0;
+    if (k) svg_size(k, &x, &y);
+    if (x > 0 && y > 0) {
+        float f = MAX(x, y) < 1200 ? 1200 / MAX(x, y) : MIN(1, 4000 / MAX(x, y));
+        *w = MAX(1, lroundf(x * f)), *h = MAX(1, lroundf(y * f));
+        if (m) *m = svg_image(k, *w, *h, 0xFF000000);
+    }
+    arena_free(&a);
+    return x > 0 && y > 0 && (!m || *m);
+}

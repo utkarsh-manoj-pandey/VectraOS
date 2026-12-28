@@ -111,12 +111,13 @@ static void startup(void *arg) {
     flusher_start();
     fb_splash_progress(0);
     input_init();
-    ps2_init();
     net_init();
     audio_init();
     pci_init();
     fb_splash_progress(30);
     usb_init();
+    ps2_init();  // the firmware has stopped to act as one for USB keyboards
+    acpi_dev_init();
     fb_splash_progress(45);
     static const char *const dirs[] = { "/dev", "/proc", "/sys", "/system", "/run", "/tmp", "/mnt", "/root" };
     for (u32 i = 0; i < ARRAY_LEN(dirs); i++) vfs_mkdir(dirs[i], 0755);

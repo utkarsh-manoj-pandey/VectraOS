@@ -219,7 +219,7 @@ static int command(struct xhci *x, u64 p, u32 c, u32 d) {  // returns the comple
 static u32 *ctx(struct xhci *x, void *base, int i) { return (u32 *)((u8 *)base + i * x->ctx); }
 static int dci_of(int addr) { return addr & 15 ? (addr & 15) * 2 + !!(addr & 0x80) : 1; }
 
-static int x_attach(struct usb_dev *d) {
+static int x_attach(struct usb_dev *d, bool named) {
     struct xhci *x = d->hc->priv;
     struct xdev *xd = kzalloc(sizeof(*xd));
     if (!xd) return -ENOMEM;
@@ -248,7 +248,7 @@ static int x_attach(struct usb_dev *d) {
     e[3] = xd->ring[1]->phys >> 32;
     e[4] = 8;
     mfence();
-    return command(x, xd->in_phys, 0, TYPE(ADDRESS) | d->slot << 24) == 1 ? 0 : -EIO;
+    return command(x, xd->in_phys, 0, TYPE(ADDRESS) | (named ? 0 : 1 << 9) | d->slot << 24) == 1 ? 0 : -EIO;
 }
 
 static void x_detach(struct usb_dev *d) {
@@ -469,6 +469,21 @@ static bool port_wait(struct xhci *x, int p, u32 bit) {
     return true;
 }
 
+static bool x_reset_port(void *a, int p) {
+    struct xhci *x = a;
+    if (!x->usb3[p]) {
+        PORT(p) = KEEP(PORT(p)) | 1 << 4;
+        port_wait(x, p, 1 << 21);
+    } else {
+        PORT(p) = KEEP(PORT(p)) | 1u << 31;
+        port_wait(x, p, 1 << 19);
+    }
+    u32 v = PORT(p);
+    PORT(p) = KEEP(v) | (v & CHANGES & ~(1u << 17));
+    ksleep_ms(12);
+    return (PORT(p) & 3) == 3;
+}
+
 static void x_ports(struct usb_hc *hc) {
     struct xhci *x = hc->priv;
     for (int p = 1; p <= x->ports && !x->dead; p++) {
@@ -484,23 +499,13 @@ static void x_ports(struct usb_hc *hc) {
             usb_detach(x->root[p]);
             x->root[p] = NULL;
         }
-        if (!(v & 1) || x->root[p] || x->retry[p] >= 3) continue;
+        if (!(v & 1) || x->root[p] || x->retry[p] >= 4) continue;
         if (x->retry[p]++) ksleep_ms(100);
-        // contacts settle, then reset
-        if (!x->usb3[p]) {
-            ksleep_ms(100);
-            PORT(p) = KEEP(PORT(p)) | 1 << 4;
-            port_wait(x, p, 1 << 21);
-        } else if (!(v & 2) || x->retry[p] > 1) {
-            PORT(p) = KEEP(v) | 1u << 31;
-            port_wait(x, p, 1 << 19);
-        }
+        if (!x->usb3[p]) ksleep_ms(100);  // contacts settle
+        if (!x->usb3[p] || !(v & 2) || x->retry[p] > 1) x_reset_port(x, p);
         v = PORT(p);
-        PORT(p) = KEEP(v) | (v & CHANGES & ~(1u << 17));
-        ksleep_ms(12);
-        v = PORT(p);
-        if ((v & 3) == 3) x->root[p] = usb_attach(hc, NULL, p, v >> 10 & 15);
-        if (!x->root[p]) hc->port_change = true;  // tried again, three times at most
+        if ((v & 3) == 3) x->root[p] = usb_attach(hc, NULL, p, v >> 10 & 15, x->retry[p] - 1, x_reset_port, x);
+        if (!x->root[p]) hc->port_change = true;  // tried again, four times at most
     }
 }
 

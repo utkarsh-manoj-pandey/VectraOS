@@ -1,0 +1,339 @@
+# What Vectra OS Assistant answers to questions that are asked often. A line with "?" holds ways to ask, below stands the
+# answer with the marks of user/apps/ask.h. What the help pages explain already is found there and need not be repeated.
+? what is vectraos | what is this system | who made vectraos | who made you | who created this | is this linux | based on linux | is vectraos linux
+**VectraOS** is an operating system written from scratch: its own kernel, file system, desktop, browser, office apps and tools. It is not Linux, but its kernel understands the system calls of Linux, so many programs for Linux run on it.
+It is free software (GPL 3) and a personal project of its author.
+>About VectraOS	run:help about
+>This computer	run:settings about
+? install apps | install programs | how do i install software | download apps | is there an app store | app store | add new apps | package manager
+There is no app store. Everything that VectraOS can do is already in it: press **Super** to see all apps.
+- Programs for Linux that are **statically linked** run when you download them: `chmod +x program`, then `./program`.
+- With the full languages you can build programs yourself, and `pip`, `npm` and `cargo` fetch libraries.
+>All languages	run:languages
+`chmod +x program && ./program
+? run exe | windows programs | run windows apps | open exe file | wine | install windows software | run setup.exe | microsoft office install
+Programs for Windows (.exe, .msi) do not run here. For many of them VectraOS has its own app: **Writer, Sheets and Slides** open and save the files of Word, Excel and PowerPoint, **Image Studio** stands in for a photo editor, **Forge** for a code editor.
+>Vectra Office	run:office
+>All apps	run:help start
+? android apps | whatsapp | play store | install apk | telegram | instagram app
+Apps for Android do not run here. Simple web pages open in **Veil**; large web apps such as WhatsApp Web need more than its engine can do today.
+>Open Veil	run:browser
+? play youtube | watch youtube | netflix | watch videos online | youtube
+Veil cannot play films inside web pages. A film that lies on the disk plays in the **Video Player**: MP4, MKV, WebM, AVI, MOV and more.
+>Video Player	run:video
+? connect to wifi | wifi password | wireless network | wifi not showing | turn on wifi | use wifi
+VectraOS has **no driver for Wi-Fi yet**. What works today:
+- A phone with its USB cable and **USB tethering**: the computer then uses the Wi-Fi or the mobile data of the phone.
+- A network cable, or a USB adapter for one.
+>More about it	run:help internet
+>Network settings	run:settings network
+? connect to the internet | how do i get online | internet connection | connect phone internet | usb tethering | use mobile data
+- **Cable**: plug it in. The rest happens by itself.
+- **Phone**: connect it with its USB cable and switch on **USB tethering** in the settings of the phone (on Android under Hotspot and tethering). It has to be switched on again after every connection.
+- Wi-Fi does not work yet.
+>Network settings	run:settings network
+>Help: Internet	run:help internet
+? connect bluetooth | pair bluetooth headphones | bluetooth mouse | turn on bluetooth
+Bluetooth does not work in VectraOS yet. Headphones with a cable work, and so do mice and keyboards with a cable or with their own USB receiver.
+? change wallpaper | set wallpaper | change background | desktop background picture
+Right-click on the desktop and choose the wallpaper, or say it to me: “change the wallpaper to Fjord”. Any picture of yours works too: open it in the Image Viewer and choose “Use as wallpaper”.
+>Wallpapers	run:settings wallpaper
+?change the wallpaper to Fjord
+?next wallpaper
+? change theme | make it look like windows | make it look like mac | customise the desktop | customize look
+Themes change everything at once. Under **Panel and dock** you choose between a dock, a taskbar and an island; under **Colours and style** the buttons, corners and colours.
+>Themes	run:settings themes
+>Panel and dock	run:settings panel
+>Colours and style	run:settings look
+? dark mode | how do i turn on dark mode | light mode | dark theme
+Say “dark mode on” to me, or open the quick settings (Super + A) and press the button there.
+?turn on dark mode
+>Themes	run:settings themes
+? take a screenshot | how to screenshot | capture the screen | print screen
+- **Print**: the whole screen
+- **Alt + Print**: the window
+- **Super + Shift + S**: a part of the screen
+The picture lies in the folder Pictures and on the clipboard.
+>Take one now	run:screenshot
+>Record a film of the screen	run:recorder
+? copy and paste in terminal | paste in terminal | copy from terminal
+In the terminal it is **Ctrl + Shift + C** and **Ctrl + Shift + V**, because Ctrl + C stops a program there.
+? clipboard history | copied before | what did i copy | earlier copied text
+The clipboard button in the panel keeps what you copied last. Click a line there to use it again; passwords are never kept.
+>Panel settings	run:settings panel
+? split screen | two windows side by side | snap window | half screen | tile windows
+Drag a window to the left or right edge of the screen, or press **Super + ←** and **Super + →**. The corners make quarters.
+>All keys	run:help shortcuts
+? virtual desktops | more desktops | workspaces | second desktop | switch desktop
+**Super + Page down** goes to the next workspace, **Super + W** shows them all with their windows. The number is set under Panel and dock.
+>Panel and dock	run:settings panel
+? change keyboard layout | type hindi | hindi keyboard | german keyboard | change input language | other language keyboard
+**Super + Space** goes to the next layout. Which layouts there are for you is chosen under Settings, Keyboard and mouse. Fonts for Devanagari and other Indian scripts are not part of VectraOS yet, so Hindi can be typed only in Latin letters.
+>Keyboard settings	run:settings input
+? change language | system language | hindi language | change language of the system
+VectraOS speaks English only at the moment. The keyboard layout can be changed.
+>Keyboard settings	run:settings input
+? change password | set password | change login password | user password
+>Users	run:settings users
+Settings, Users: click your account and choose a new password. In the terminal it is the command `passwd`.
+`passwd
+? add user | new account | create user | another user | guest account
+Settings, Users has a button for a new account. Everybody has their own files, look and password. Only an administrator may change the system.
+>Users	run:settings users
+? encrypt disk | encrypt files | encryption | protect my files | encrypt folder
+The whole disk is encrypted when you choose it **during the installation**. Single files: the archive app and Vectra Passwords keep things behind a password; a PDF can get one in Vectra Documents.
+>Help: Disks	run:help disks
+>Vectra Passwords	run:passwords
+? is vectraos safe | virus protection | do i need antivirus | security of vectraos | is it secure
+The system cannot be changed by programs, apps ask for a password before they do something big, and a firewall refuses connections from outside. **Vectra Antivirus** looks at downloads for harmful files. But VectraOS is young: do not trust it with secrets on which much depends.
+>Vectra Antivirus	run:antivirus
+>Help: Safety	run:help security
+? privacy | does it collect data | tracking | telemetry | does vectraos spy | who can see my data
+VectraOS sends nothing about you to anybody, and there is no account to make. The apps go to the network only when you ask them to: Veil, Maps, and the list of harmful files when you update it.
+>Help: Safety and privacy	run:help security
+? backup files | make a backup | save my files to usb | copy files to usb stick | backup
+Plug the stick in; it appears in **Files** on the left. Drag folders onto it. In the terminal one line copies everything that is new:
+`cp -ru ~/Documents /run/media/STICK/
+>Open Files	run:files
+? eject usb | remove usb safely | unmount stick | safely remove
+Click the symbol beside the stick in **Files**, or the message that came when you plugged it in. Pull it out when Files says so.
+>Open Files	run:files
+? format usb | format pendrive | erase usb stick | delete everything on usb
+**Disks** formats sticks: choose the stick, look at its name and size twice, then “Format”. FAT32 can be read everywhere, VecFS only by VectraOS.
+!Everything on the stick is gone afterwards.
+>Open Disks	run:disks
+? make bootable usb | write iso to usb | create vectraos stick | install stick | bootable pendrive
+**Disks** opens an ISO image and writes it to a stick with “Write to a drive”.
+!Everything on the stick is gone afterwards.
+>Open Disks	run:disks
+? dual boot | install next to windows | install beside windows | keep windows | windows and vectraos
+The installer uses a **whole disk**; it cannot share one with Windows. Use a second disk or a USB stick: VectraOS can be installed on it and travels with you.
+>Help: Install	run:help install
+>Open the installer	run:installer
+? install vectraos | install the system | install on hard disk | how do i install this
+Open the installer, choose a disk and follow it. It takes a few minutes.
+!Everything on that disk is deleted. Copy your files somewhere else first.
+>Open the installer	run:installer
+>Help: Install	run:help install
+? update vectraos | system update | new version | upgrade vectraos | check for updates
+Start the computer from a stick with the newer version and open the installer: it finds this VectraOS and offers **Update**. Your files, accounts and settings stay.
+>Help: Install	run:help install
+? files are gone after restart | live system lose files | does it save my files | running from usb files lost | persistent
+A system started from a stick or disc keeps everything in memory, and forgets it when it is switched off. Save to another stick or disk, or install VectraOS: it can be installed on a USB stick too.
+>Install	run:installer
+? recover deleted file | undelete | restore from trash | i deleted a file by mistake | get back deleted file
+Deleted files go to the **Trash**: open it in Files, right-click the file and choose “Restore”. What was deleted with `rm` or after emptying the trash cannot come back.
+>Open the trash	run:files ~/.local/share/Trash/files
+? open pdf | edit pdf | sign pdf | merge pdf | split pdf | fill pdf form | compress pdf | rotate pdf
+**Vectra Documents** reads PDF files and changes them: mark text, write and draw on pages, sign, fill in forms, order, turn, join and split pages, make them smaller, set a password.
+>Vectra Documents	run:viewer
+>Help	run:help documents
+? convert file | convert word to pdf | convert pdf to word | convert excel to pdf | file converter | convert documents
+**Vectra Converter** turns documents, tables and presentations into each other, many at once. Say “convert letter.docx to pdf” and I look for the file.
+>Vectra Converter	run:converter
+`converter --to pdf letter.docx
+? edit photo | crop picture | resize image | remove background | add text to photo | photo filters | edit images
+**Vectra Image Studio** has layers, looks, colours, brushes, text, shapes, cropping, resizing, and saves as PNG, JPEG, WebP and more. Many pictures at once go through “Many pictures”.
+>Vectra Image Studio	run:imgstudio
+>Help	run:help images
+? edit video | cut video | join videos | trim video | add music to video | convert video | video to gif | make a movie
+**Vectra Video Studio** cuts, joins, turns and improves films, with titles, music, transitions and your voice, and writes MP4, MKV, MOV, AVI and GIF.
+>Vectra Video Studio	run:vidstudio
+>Help	run:help video
+`vidstudio --to gif --until 5 film.mp4
+? unpack zip | extract zip file | open rar | unzip | extract archive | how do i unzip
+Double-click the file in Files, or right-click it and choose “Extract here”. Zip, tar and gz work; rar and 7z do not.
+`unzip file.zip
+>Archives	run:archiver
+? compress files | make a zip | zip a folder | create zip file
+In Files, choose the files, right-click and take “Compress”. In the terminal:
+`zip -r backup.zip Documents
+? create a database | sql | learn sql | open sqlite file | how do i use a database
+**Vectra DB Studio** makes databases, shows and changes tables, and runs SQL with help while you type.
+>Vectra DB Studio	run:dbstudio
+>Help: Databases	run:help databases
+? write a program | learn programming | python | run python | start coding | compile c program | java
+**Forge** is the code editor: open a folder, write, and press F5 to run. Small versions of Python, Lua, JavaScript and C are always there; the full languages are under Languages.
+>Open Forge	run:editor
+>Languages	run:languages
+>Help: Programming	run:help programming
+? save password | password manager | store passwords | remember passwords
+**Vectra Passwords** keeps them in a file encrypted with one main password, makes strong ones, shows the codes with six digits for two-step logins, and copies them for a few seconds only.
+>Vectra Passwords	run:passwords
+? drink water reminder | water reminder | remind me to drink water | drink more water
+**Vectra Wellbeing** reminds you to drink: open the page Water, choose how much a day and how often. Say “I drank a glass of water” to me and I note it.
+>Water	run:wellbeing water
+? write a diary | journal | mood tracker | plan my day | habit tracker | meal planner
+**Vectra Wellbeing** has a journal with moods, a day planner, meals, tasks, habits, water, breathing exercises, memory games and quotes.
+>Vectra Wellbeing	run:wellbeing
+? play games | which games are there | list of games | games offline | i am bored
+**Vectra Game Studio** has arcade games, puzzles, board games, cards and sport. All of them work without the network.
+>Vectra Game Studio	run:gamestudio
+? sleep sounds | relaxing sounds | sounds to focus | rain sounds | white noise
+**Vectra Ambience** mixes rain, wind, waves, a fire, a café and more, with a timer. Say “play rain sounds”.
+>Vectra Ambience	run:ambience
+? show temperature | cpu temperature | fan speed | overheating
+VectraOS does not read the sensors for temperature and fans. The fans are steered by the firmware of the computer, as before the system starts.
+>System Monitor	run:monitor
+? sleep mode | hibernate | suspend | standby | close the lid
+VectraOS cannot sleep or hibernate yet. When nobody uses the computer it switches the screen off and lets the processor rest. What happens when the lid is closed is set under Display.
+>Display	run:settings display
+? second monitor | external display | connect projector | hdmi | two screens | external monitor
+VectraOS shows its picture on one screen, the one that the firmware chose at the start. Another one works when it is connected before the computer is switched on and chosen in the firmware.
+>Display	run:settings display
+? change resolution | screen resolution | higher resolution | wrong resolution
+The resolution comes from the firmware of the computer. An installed system can choose another one under Display; it is used from the next start on.
+>Display	run:settings display
+? autostart | start app automatically | programs at startup | open app at login
+Settings, Apps: there is a list of what starts together with the desktop.
+>Apps	run:settings apps
+? pin app | add app to dock | remove app from dock | add to taskbar | pin to taskbar
+Right-click the app in the dock and choose “Keep in the dock” or “Remove from the dock”. In the launcher a right click offers the same.
+>Panel and dock	run:settings panel
+? widgets | add widget | desktop widgets | remove widget
+Settings, Widgets has 17 cards for the desktop: clocks, calendar, system, notes, a quote for every day, today’s tasks, water, a picture frame, the moon and more. Drag them where you like.
+>Widgets	run:settings widgets
+? reset settings | default settings | restore defaults | factory reset
+Choose the theme **Aurora** to get the look of the first day. All settings of your account lie in one folder; without it the desktop starts like new.
+>Themes	run:settings themes
+`mv ~/.config/aura ~/.config/aura.old
+? where are my settings stored | config files | settings file
+In `~/.config/aura`: settings.conf, and a file for every app that keeps something.
+`ls -la ~/.config/aura
+? open terminal | terminal shortcut | command prompt
+**Super + T** or **Super + Enter** opens a terminal. The System Guide explains every command.
+>Terminal	run:terminal
+>System Guide	run:guide
+? be root | administrator | sudo | root password | admin rights
+Put `sudo` before a command and type **your own** password, when you are an administrator.
+`sudo dmesg
+? keyboard shortcuts | hotkeys | shortcuts | key combinations | what does super do
+**Super** (the key with the window) opens the launcher. With it:
+- **T, E, B, I**: terminal, files, browser, settings
+- **← → ↑ ↓**: snap, maximise, minimise
+- **L, D, W**: lock, desktop, all windows
+- **Q** or Alt + F4: close
+>All of them	run:help shortcuts
+? delete assistant history | do you remember what i ask | do you save my questions
+I forget everything when my window is closed. Nothing is written down and nothing leaves this computer.
+? what can i do with vectraos | what apps are there | list of apps | show all apps | which apps
+- **Office**: Writer, Sheets, Slides, Documents, Converter, Notes, Notepad
+- **Pictures, films, sound**: Image Studio, Video Studio, Paint, players, camera, recorders
+- **Every day**: Clock, Calendar, Wellbeing, Ambience, Dictionary, Passwords, Maps, Calculator, games
+- **Work on the system**: Files, Terminal, Forge, DB Studio, Settings, Disks, Monitor, Cleaner, Antivirus, System Guide
+Press **Super** to see them all.
+? send email | check email | gmail | outlook | mail app
+There is no mail app. Simple web mail opens in **Veil**; the large ones need more than its engine can do today.
+>Open Veil	run:browser
+? video call | zoom meeting | google meet | teams
+Video calls do not work: they need a browser with parts that Veil does not have. The camera app takes pictures and films.
+>Camera	run:camera
+? connect phone | transfer photos from phone | copy photos from phone | iphone | android phone
+Phones give the computer internet through USB tethering. Their photos cannot be read over the cable yet: use a memory card or a USB stick.
+>Help: Internet	run:help internet
+? touch screen | touchscreen | fingerprint | face unlock | stylus
+Touch screens and fingerprint readers do not work yet. Touchpads do, with two-finger scrolling, tapping, pinching and swiping between workspaces.
+>Touchpad	run:settings input
+? how much ram does vectraos need | system requirements | minimum requirements | can it run on old computer
+A 64-bit processor from Intel or AMD, 512 MB of memory and 4 GB of space. The desktop itself uses about 35 MB of memory.
+>This computer	run:settings about
+? report a bug | something is wrong with vectraos | send feedback | contact developer
+Settings, About copies the details of this computer. Send them with a description to the page of the project on GitHub.
+>About	run:settings about
+? what is gpl | licence | license | is it free | cost | is vectraos free
+VectraOS is free software under the GNU General Public License 3: you may use, study, change and pass it on. It costs nothing.
+>About	run:help about
+? record my voice | record sound | voice recording | dictaphone | record with the microphone | record audio
+**Vectra Sound Recorder** records the microphone, and can cut and improve the recording. The first line shows how loud you are.
+>Vectra Sound Recorder	run:soundrec
+? make a video from pictures | slideshow from photos | slideshow video | photo video
+In **Vectra Video Studio** drop your pictures into the window: each becomes five seconds of film. Add music below and let them fade into each other. One command does it too:
+`vidstudio --to mp4 --fade 1 --music song.mp3 Pictures/*.jpg
+>Vectra Video Studio	run:vidstudio
+? play music | listen to music | music player | play songs | mp3
+**Music** plays what lies in the folder Music: MP3, FLAC, OGG, Opus, M4A, WAV and more. Drag songs into the window or double-click them in Files. It goes on playing when the window is closed; its buttons stay in the panel.
+>Music	run:music
+? watch a film | play a video | play movie | subtitles | video player
+Double-click the film in Files. The **Video Player** knows MP4, MKV, WebM, AVI, MOV and more, and shows subtitles that lie beside the film as .srt.
+>Video Player	run:video
+? record the screen | screen recording | film the screen
+**Super + R** opens the screen recorder: the whole screen, a window or a part, with the sound of the computer, the microphone, or both.
+>Screen Recorder	run:recorder
+? insert a table in writer | create table in writer | table in document | add table
+In **Writer**: open **Insert** in the ribbon, press **Table** and choose how many rows and columns. Inside a table the page **Table** of the ribbon appears, with rows, columns, borders and colours.
+>Writer	run:writer
+? make a chart | create chart | insert graph | make a graph | pie chart | bar chart
+In **Sheets**: choose the cells with the numbers and their names, then **Insert** and **Chart**. Columns, bars, lines, areas, pies, rings and points are possible; click the chart to change it.
+>Sheets	run:sheets
+? page numbers | add page numbers | header and footer | insert header | footer
+In **Writer**: **Insert** has header, footer and page number. They appear on every page.
+>Writer	run:writer
+? bullet list | numbered list | make a list in writer | bullets
+Type `- ` or `1. ` at the beginning of a line, or press the list buttons under **Home** in Writer. **Tab** makes a level below, Shift + Tab goes back.
+>Writer	run:writer
+? change font | font size in writer | bold text | text colour in writer | format text
+Choose the words, then the font, size, **B**, *I*, underline and colours under **Home** in Writer. Ctrl + B, Ctrl + I and Ctrl + U are faster.
+>Writer	run:writer
+? insert picture in document | add image to writer | picture in presentation | insert photo
+Drag the picture from Files into the document, the table or the slide, or use **Insert**, **Picture**. Its corners change the size.
+? sum a column | add up numbers in sheets | total of a column | average in sheets | use formulas
+Click the cell below the numbers and type `=SUM(B2:B20)`, or press **Σ** in the ribbon. `=AVERAGE(…)`, `=MAX(…)` and `=IF(…)` work the same way; a list helps while you type.
+>Sheets	run:sheets
+>Help: Office	run:help office
+? make a presentation | create slides | powerpoint presentation | start slide show | present slides
+Open **Slides**, choose a design, type a title and add slides with **Ctrl + M**. **F5** starts the show; the arrow keys go on.
+>Slides	run:slides
+>Help: Office	run:help office
+? open word document | open excel file | open docx | open powerpoint file | edit word file | xlsx
+Double-click the file in Files. **Writer** opens docx and doc, **Sheets** xlsx and xls, **Slides** pptx and ppt, and all of them save in the new formats.
+>Vectra Office	run:office
+? word count | count words | how many words
+Writer shows the number of words at the bottom of its window; when some text is chosen, the words in it. In the terminal: `wc -w file.txt`.
+`wc -w Documents/letter.txt
+? find and replace | replace a word | search in document
+**Ctrl + F** finds, **Ctrl + H** replaces, in Writer, Sheets, Slides, Forge and Notepad.
+? rename files | rename many files | rename a file | batch rename
+In **Files**: choose the file and press **F2**. When several are chosen, F2 gives them all a name with numbers. In the terminal:
+`mv old.txt new.txt
+>Files	run:files
+? kill a process | stop a program | end task | close a program that hangs | force quit
+Press **Ctrl + Shift + Esc**, choose the program and click “End”. In the terminal:
+`killall NAME
+>System Monitor	run:monitor
+? see hidden files | show hidden files | dot files | hidden folders
+In Files press **Ctrl + H**. In the terminal:
+`ls -A
+?show hidden files
+? free up space | clean the disk | delete junk files | disk cleanup | duplicate files
+**Vectra Cleaner** finds caches, the trash, old downloads, large files and duplicates, and shows everything before it goes.
+>Vectra Cleaner	run:cleaner
+?find my largest files
+? free up ram | memory full | reduce memory usage | clean memory
+VectraOS gives memory back by itself. The System Monitor shows which app needs most, and Vectra Cleaner frees the cache of files.
+>System Monitor	run:monitor
+>Vectra Cleaner	run:cleaner
+? learn the terminal | learn commands | list of commands | all commands | terminal commands
+**Vectra System Guide** explains every command, its options, and has examples that can be tried. The first chapter begins at zero.
+>Vectra System Guide	run:guide
+`man ls
+? set an alarm | alarm clock | timer | stopwatch | world clock
+**Clock and Alarms** has all of them. Or tell me: “wake me at 7”, “timer for 10 minutes”.
+>Clock	run:clock alarms
+?set a timer for 10 minutes
+? add event to calendar | create appointment | birthday reminder | calendar reminder
+Double-click a day in the **Calendar**. Or tell me: “meeting with Raj on friday at 3 pm”.
+>Calendar	run:calendar
+? open iso | mount iso | disk image | img file | mount an image
+Double-click the image in Files: **Disks** opens it, and its files appear in Files like those of a stick.
+>Disks	run:disks
+? count lines in a file | how many lines | number of lines
+`wc -l file.txt
+`grep -c word file.txt
+? file system | vecfs | difference between vecfs and fat | ntfs | exfat | ext4
+**VecFS** is the file system of VectraOS: it keeps a journal against power cuts, compresses files and stores who owns them. **FAT32** is read by every computer, but has no owners and no files above 4 GB. NTFS, exFAT and ext4 cannot be read.
+>Disks	run:disks
+>Help: Disks	run:help disks
+? download a file | download with terminal | save from internet
+In **Veil** a click on the link is enough; the file goes to the folder Downloads. In the terminal:
+`wget https://example.com/file.zip
+>Open Downloads	run:files ~/Downloads

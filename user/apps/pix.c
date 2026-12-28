@@ -238,6 +238,8 @@ bool pix_frames(const char *path, struct frames *f) {
         f->cut = (u64)w * h * k > 40000000;
         if (!f->cut) f->n = image_decode_all(d, n, &f->m, &f->ms);
     }
+    if (n > 30 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WEBPVP8X", 8) && d[20] & 2)
+        f->n = webp_all(d, n, &f->m, &f->ms, 40e6f);
     if (f->n < 1) {
         struct image *m = image_decode(d, n);
         if (m) {
@@ -276,6 +278,30 @@ void view_drop(struct view *v) {
     *v = (struct view){ 0 };
 }
 
+// a picture that is shown much larger than it is: pixels with clear edges
+struct coarse {
+    struct image m;
+    struct box b;
+};
+
+static void coarse_draw(struct canvas *c, const void *p) {
+    const struct coarse *q = p;
+    const struct image *m = &q->m;
+    struct box b = q->b;
+    int w = b.x1 - b.x0, h = b.y1 - b.y0, x0 = MAX(b.x0, c->clip.x0), x1 = MIN(b.x1, c->clip.x1),
+        y0 = MAX(b.y0, c->clip.y0), y1 = MIN(b.y1, c->clip.y1), was = -1;
+    if (x1 <= x0) return;
+    u32 *row = malloc((size_t)(x1 - x0) * 4);
+    for (int y = y0; row && y < y1; y++) {
+        int sy = (long)(y - b.y0) * m->h / h;
+        if (sy != was)
+            for (int x = x0; x < x1; x++) row[x - x0] = m->px[(size_t)sy * m->w + (long)(x - b.x0) * m->w / w];
+        was = sy;
+        span_over(c->px + (size_t)y * c->stride + x0, row, x1 - x0, 255);
+    }
+    free(row);
+}
+
 void view_draw(struct canvas *c, struct view *v, const struct image *m, struct rect r, bool moving) {
     // larger than the picture: clear edges from four times on
     struct box b = to_px(c, r);
@@ -286,19 +312,8 @@ void view_draw(struct canvas *c, struct view *v, const struct image *m, struct r
             draw_image(c, m, r, 0, 1);
             return;
         }
-        int x0 = MAX(b.x0, c->clip.x0), x1 = MIN(b.x1, c->clip.x1), y0 = MAX(b.y0, c->clip.y0),
-            y1 = MIN(b.y1, c->clip.y1);
-        if (x1 <= x0) return;
-        u32 *row = malloc((size_t)(x1 - x0) * 4);
-        int was = -1;
-        for (int y = y0; y < y1; y++) {
-            int sy = (long)(y - b.y0) * m->h / h;
-            if (sy != was)
-                for (int x = x0; x < x1; x++) row[x - x0] = m->px[(size_t)sy * m->w + (long)(x - b.x0) * m->w / w];
-            was = sy;
-            span_over(c->px + (size_t)y * c->stride + x0, row, x1 - x0, 255);
-        }
-        free(row);
+        struct coarse q = { *m, b };
+        draw_call(c, r, coarse_draw, &q, sizeof(q), hash_bytes(m->px, (size_t)m->w * m->h * 4, 1));
         return;
     }
     if (moving && (v->of != m || v->w != w || v->h != h)) {
@@ -338,14 +353,7 @@ static void thumb_work(struct task *t) {
                 break;
             }
         if (!w || t->stop) return;
-        struct image *m = image_load(w->path), *s = NULL;
-        if (m) {
-            float k = MIN(224.0f / m->w, 168.0f / m->h);
-            if (k < 1) {
-                s = image_scaled(m, MAX(1, m->w * k), MAX(1, m->h * k));
-                image_free(m);
-            } else s = m;
-        }
+        struct image *s = image_load_fit(w->path, 224, 168);
         w->im = s;
         __sync_synchronize();
         w->st = s ? 2 : 3;

@@ -1,0 +1,65 @@
+# Network
+@ip
+Shows the network cards and their addresses.
+* addr cards with addresses (that is what happens without a word)
+* link only the cards: is a cable plugged in?
+* route which way things go into the internet
+$ ip
+$ ip route
+~ ifconfig ping settings
+@ifconfig
+The same as ip addr.
+$ ifconfig
+~ ip
+@ping
+Asks a computer whether it is there, and measures how long the answer takes. Ctrl+C ends it.
+-c only so many times
+-W waits so many seconds for an answer
+-i so many seconds between two questions
+$! ping -c 3 openstreetmap.org
+~ ip nslookup
+@nslookup
+Asks for the address of a name.
+$! nslookup openstreetmap.org
+~ ping
+@wget
+Downloads files into this folder.
+-O with this name; - prints it
+-c goes on with a download that was broken off
+-P into this folder
+-q says nothing
+$! wget https://example.com/file.zip
+$! wget -c https://example.com/large.iso
+~ curl browser
+@curl
+Fetches a web address and prints it. Made for talking to web services.
+-o writes into this file
+-L follows when the address has moved
+-I only the head: type, size, date
+-i the head as well
+-s says nothing about the progress
+-S but does tell about errors, together with -s
+-f an error of the server is an error of the command
+-H an extra line in the head
+-d sends this data (as a form, unless -H says otherwise)
+$! curl -L https://example.com
+$! curl -sS -H "Accept: application/json" https://api.example.com/list
+~ wget
+@nc
+Talks to any port, or waits for somebody who does. End with Ctrl+D or Ctrl+C.
+-l waits for a call
+-p on this port
+-z only looks whether the port is open
+-u UDP instead of TCP
+$! nc -z example.com 443 :: is there a web server?
+$! nc -l -p 5000 > file.bin :: here: receive a file …
+$! nc 10.0.0.7 5000 < file.bin :: … there: send it
+~ curl ss
+@ss
+Lists connections and the programs that wait for some.
+$ ss
+~ netstat nc
+@netstat
+The same as ss.
+$ netstat
+~ ss

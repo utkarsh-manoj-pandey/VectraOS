@@ -5,19 +5,17 @@ const char *const TRANS[NTR] = { "None", "Fade", "Push", "Wipe", "Zoom" };
 
 // ---- parts of a presentation --------------------------------------------------------------------
 struct pict *pict_new(const void *data, size_t n, const char *ext) {
-    struct image *m = image_decode(data, n);
-    if (!m) return NULL;
-    if ((float)m->w * m->h > 2.6e6f) {
-        float q = sqrtf(2.4e6f / ((float)m->w * m->h));
-        struct image *t = image_scaled(m, MAX(1, m->w * q), MAX(1, m->h * q));
-        if (t) {
-            image_free(m);
-            m = t;
-        }
+    int w, h;
+    if (meta_is(data, n)) {
+        size_t m;
+        u8 *b = meta_png(data, n, &m, NULL, NULL);
+        struct pict *p = b ? pict_new(b, m, "png") : NULL;
+        free(b);
+        return p;
     }
+    if (!image_size(data, n, &w, &h)) return NULL;
     struct pict *p = calloc(1, sizeof(*p));
-    p->ref = 1;
-    p->im = m;
+    p->ref = 1, p->w = w, p->h = h;
     p->data = malloc(n);
     memcpy(p->data, data, n);
     p->n = n;
@@ -27,7 +25,7 @@ struct pict *pict_new(const void *data, size_t n, const char *ext) {
 
 void pict_free(struct pict *p) {
     if (p && --p->ref < 1) {
-        image_free(p->im);
+        pm_drop(p->data);
         free(p->data);
         free(p);
     }
@@ -35,7 +33,7 @@ void pict_free(struct pict *p) {
 
 static void chart_free(struct obj *o) {
     if (o->bk) bk_free(o->bk);
-    free(o->ch);
+    chart_drop(o->ch);
     o->bk = NULL;
     o->ch = NULL;
 }
@@ -88,15 +86,11 @@ struct obj *obj_copy(const struct obj *q) {
     struct obj *o = malloc(sizeof(*o));
     *o = *q;
     o->ref = 1;
-    o->cut = NULL;
     if (q->t) o->t = rd_clone(q->t);
     if (q->pic) q->pic->ref++;
     if (q->path) q->path->ref++;
     if (q->bk) o->bk = book_clone(q->bk);
-    if (q->ch) {
-        o->ch = malloc(sizeof(*o->ch));
-        *o->ch = *q->ch;
-    }
+    if (q->ch) o->ch = chart_copy(q->ch);
     return o;
 }
 
@@ -105,7 +99,6 @@ void obj_free(struct obj *o) {
     rd_free(o->t);
     pict_free(o->pic);
     path_free(o->path);
-    image_free(o->cut);
     chart_free(o);
     free(o);
 }
@@ -299,6 +292,7 @@ struct rdoc *box_text(const char *font, float size, int fl, color col, int align
     t->ph = 0;
     t->ml = t->mr = t->mt = t->mb = 0;
     t->gap = 0;
+    t->even = true;
     struct rstyle *s = &t->st[0];
     memset(s, 0, sizeof(*s));
     strcpy(s->name, "Text");
@@ -476,10 +470,6 @@ void obj_size(struct obj *o, float w, float h) {
     }
     o->w = w;
     o->h = h;
-    if (o->cut) {
-        image_free(o->cut);
-        o->cut = NULL;
-    }
 }
 
 void turn_xy(float deg, float *x, float *y) {
@@ -578,12 +568,10 @@ static void to_layout(struct deck *d, struct slide *s, int lay) {
             o->y = q->y;
             obj_size(o, q->w, q->h);
             if (o->pic && q->role == RO_PIC) {
-                float a = (float)o->pic->im->w / o->pic->im->h, b = o->w / MAX(o->h, 1);
+                float a = (float)o->pic->w / o->pic->h, b = o->w / MAX(o->h, 1);
                 memset(o->crop, 0, sizeof(o->crop));
                 if (a > b) o->crop[0] = o->crop[2] = (1 - b / a) / 2;
                 else o->crop[1] = o->crop[3] = (1 - a / b) / 2;
-                image_free(o->cut);
-                o->cut = NULL;
             }
         }
         if (o->kind != OB_TABLE) restyle(o, q);
@@ -1020,6 +1008,7 @@ void obj_chart(struct deck *d, struct obj *o, int kind) {
 struct tplace text_place(struct obj *o) {
     struct rdoc *t = o->t;
     struct rect r = o->kind == OB_BOX ? shape_inner(o) : R(0, 0, o->w, o->h);
+    if (o->mx != o->my) r.x = o->w - r.x - r.w;  // upside down is turned and mirrored
     r.x += o->ml;
     r.y += o->mt;
     r.w = MAX(r.w - o->ml - o->mr, 4);
@@ -1060,7 +1049,9 @@ struct tplace text_place(struct obj *o) {
         for (int i = 0; i < t->np; i++) {
             struct para *p = t->p[i];
             for (int k = 0; k < p->nl; k++)
-                big = MAX(big, p->l[k].w + p->a.left + p->a.right + (p->a.list ? t->step * (p->a.level + 1) : 0));
+                big = MAX(big,
+                    p->l[k].w + p->a.left + p->a.right + (p->a.list ? t->step * (p->a.level + 1) : 0) +
+                        (k ? 0 : MAX(0, p->a.list ? p->wide : p->a.first)));
         }
         w = MAX(big + 1, 4);
         int al = t->p[0]->a.align;
@@ -1075,6 +1066,29 @@ struct tplace text_place(struct obj *o) {
     return (struct tplace){ r.x + dx, r.y + (o->va == VA_M ? (r.h - h) / 2 : o->va == VA_B ? r.h - h : 0), q };
 }
 
+void obj_grow(struct obj *o, float least) {
+    if (o->fit != FIT_GROW || o->kind != OB_BOX || !o->t) return;
+    struct rect q = shape_inner(o);
+    text_place(o);
+    float need = MAX(MAX(o->t->height, least) + o->mt + o->mb, 8), h = q.h > 1 ? o->h * need / q.h : need, w = o->w;
+    if (o->nowrap) need = o->t->pw + o->ml + o->mr, w = q.w > 1 ? o->w * need / q.w : need;
+    // the edge where the text starts stays where it is, also of a turned box
+    int al = o->t->p[0]->a.align;
+    float kx = (al == A_CENTER         ? 0
+                       : al == A_RIGHT ? o->w - w
+                                       : w - o->w) /
+        2,
+          ky = (o->va == VA_M          ? 0
+                       : o->va == VA_B ? o->h - h
+                                       : h - o->h) /
+        2;
+    turn_xy(o->rot, &kx, &ky);
+    o->x += (o->w - w) / 2 + kx;
+    o->y += (o->h - h) / 2 + ky;
+    o->w = w;
+    o->h = h;
+}
+
 static void grad_of(struct rect r, float deg, float *g) {
     float a = deg * (float)M_PI / 180, c = cosf(a), s = sinf(a), l = (fabsf(r.w * c) + fabsf(r.h * s)) / 2,
           x = r.x + r.w / 2, y = r.y + r.h / 2;
@@ -1086,11 +1100,10 @@ static void grad_of(struct rect r, float deg, float *g) {
 
 void bg_draw(struct canvas *c, struct bground g, struct rect r) {
     if (g.pic) {
-        struct image *m = g.pic->im;
-        float a = (float)m->w / m->h, b = r.w / r.h;
+        float a = (float)g.pic->w / g.pic->h, b = r.w / r.h;
         struct box o = clip_to(c, r);
         float w = a > b ? r.h * a : r.w, h = a > b ? r.h : r.w / a;
-        draw_image(c, m, center(r, w, h), 0, 1);
+        pm_draw(c, g.pic->data, g.pic->n, center(r, w, h), NULL, 1);
         c->clip = o;
         return;
     }
@@ -1105,42 +1118,47 @@ void bg_draw(struct canvas *c, struct bground g, struct rect r) {
     p_fill_grad(g.a, g.b, q[0], q[1], q[2], q[3]);
 }
 
-static struct image *cut_of(struct obj *o) {  // the part of the picture that is shown, with the corners of the shape
-    struct image *m = o->pic->im;
-    bool crop = false;
-    for (int i = 0; i < 4; i++) crop |= fabsf(o->crop[i]) > 0.0005f;
-    bool mask = o->shape == SH_ROUND || o->shape == SH_ELLIPSE;
-    if (!crop && !mask) return m;
-    if (o->cut) return o->cut;
+static struct image *cut_of(void *arg) {  // the part of the picture that is shown, with round corners or as an ellipse
+    const struct obj *o = arg;
+    float cw = MAX(1 - o->crop[0] - o->crop[2], .02f), ch = MAX(1 - o->crop[1] - o->crop[3], .02f);
+    struct image *m = pm_image(o->pic->data, o->pic->n, o->w * 2 / cw, o->h * 2 / ch);
     int x0 = clampf(o->crop[0], 0, 0.98f) * m->w, y0 = clampf(o->crop[1], 0, 0.98f) * m->h,
         x1 = m->w - (int)(clampf(o->crop[2], 0, 0.98f) * m->w), y1 = m->h - (int)(clampf(o->crop[3], 0, 0.98f) * m->h);
-    x1 = MAX(x1, x0 + 1);
-    y1 = MAX(y1, y0 + 1);
-    x1 = MIN(x1, m->w);
-    y1 = MIN(y1, m->h);
+    x1 = MIN(MAX(x1, x0 + 1), m->w);
+    y1 = MIN(MAX(y1, y0 + 1), m->h);
     struct image *n = image_new(x1 - x0, y1 - y0);
-    if (!n) return m;
+    if (!n) return NULL;
     for (int y = 0; y < n->h; y++) memcpy(n->px + (size_t)y * n->w, m->px + (size_t)(y + y0) * m->w + x0, n->w * 4);
-    if (mask) {
-        float w = MAX(o->w, 1), h = MAX(o->h, 1),
-              rr = o->shape == SH_ROUND ? clampf(o->adj[0], 0, 0.5f) * MIN(w, h) : 0, px = n->w / w;
-        for (int y = 0; y < n->h; y++)
-            for (int x = 0; x < n->w; x++) {
-                float u = (x + 0.5f) * w / n->w, v = (y + 0.5f) * h / n->h, a;
-                if (o->shape == SH_ELLIPSE) {
-                    float ex = (u - w / 2) / (w / 2), ey = (v - h / 2) / (h / 2), l = sqrtf(ex * ex + ey * ey);
-                    a = (1 - l) * MIN(w, h) / 2 * px + 0.5f;
-                } else {
-                    float dx = u - clampf(u, rr, w - rr), dy = v - clampf(v, rr, h - rr);
-                    a = dx || dy ? (rr - sqrtf(dx * dx + dy * dy)) * px + 0.5f : 1;
-                }
-                if (a < 1) {
-                    u32 *p = &n->px[(size_t)y * n->w + x];
-                    *p = scale8(*p, clampf(a, 0, 1) * 255);
-                }
+    float w = MAX(o->w, 1), h = MAX(o->h, 1), rr = o->shape == SH_ROUND ? clampf(o->adj[0], 0, 0.5f) * MIN(w, h) : 0,
+          px = n->w / w;
+    for (int y = 0; y < n->h; y++)
+        for (int x = 0; x < n->w; x++) {
+            float u = (x + 0.5f) * w / n->w, v = (y + 0.5f) * h / n->h, a;
+            if (o->shape == SH_ELLIPSE) {
+                float ex = (u - w / 2) / (w / 2), ey = (v - h / 2) / (h / 2), l = sqrtf(ex * ex + ey * ey);
+                a = (1 - l) * MIN(w, h) / 2 * px + 0.5f;
+            } else {
+                float dx = u - clampf(u, rr, w - rr), dy = v - clampf(v, rr, h - rr);
+                a = dx || dy ? (rr - sqrtf(dx * dx + dy * dy)) * px + 0.5f : 1;
             }
+            if (a < 1) {
+                u32 *p = &n->px[(size_t)y * n->w + x];
+                *p = scale8(*p, clampf(a, 0, 1) * 255);
+            }
+        }
+    return n;
+}
+
+static void pic_draw(struct canvas *c, struct obj *o, struct rect r) {
+    if (o->shape != SH_ROUND && o->shape != SH_ELLIPSE) {
+        pm_draw(c, o->pic->data, o->pic->n, r, o->crop, o->op);
+        return;
     }
-    return o->cut = n;
+    float v[8] = { o->crop[0], o->crop[1], o->crop[2], o->crop[3], o->adj[0], o->shape, o->w, o->h };
+    u64 f = 14695981039346656037ull;
+    for (int i = 0; i < 8; i++) f = (f ^ (u64)lrintf(v[i] * 4096)) * 1099511628211ull;
+    struct image *m = pm_form(o->pic->data, f | 1, cut_of, o);
+    if (m) draw_image(c, m, r, 0, o->op);
 }
 
 static bool is_open(const struct obj *o) { return o->shape == SH_ARC; }
@@ -1149,7 +1167,7 @@ static void dashes(const struct obj *o, float z) {
     float w = MAX(o->lw, 0.75f) * z;
     if (o->dash == DA_DASH) p_dash(w * 4, w * 3);
     else if (o->dash == DA_DOT) p_dash(w * 0.4f, w * 2.2f);
-    else if (o->dash == DA_DASHDOT) p_dash(w * 5, w * 2.6f);
+    else if (o->dash == DA_DASHDOT) p_dashes((float[]){ w * 4, w * 3, w * 0.4f, w * 3 }, 4);
 }
 
 static void arrow(struct canvas *c, int kind, float x, float y, float dx, float dy, float s, float w, color col) {
@@ -1268,24 +1286,31 @@ static void extras(struct canvas *c, struct obj *o, struct rect r, float z) {  /
 }
 
 static void soft_shadow(struct canvas *c, struct obj *o, struct rect r, float z) {
-    float a = o->fill ? (o->fill >> 24) / 255.0f : 1;
-    if ((o->shape == SH_RECT || o->shape == SH_ROUND) && !o->rot) {
-        if (o->fill || o->pic)
-            shadow(c, r, o->shape == SH_ROUND ? clampf(o->adj[0], 0, 0.5f) * MIN(r.w, r.h) : 0, 12 * z, 4 * z,
-                alpha(0x55000000, a));
+    float a = (o->fill ? (o->fill >> 24) / 255.0f : 1) / 3, big = MAX(r.w, r.h), room = 24 * z;
+    if (is_open(o) || (!o->fill && !o->pic) || !(big < 4000 * z) || (c->sink && !c->sink->placed)) return;
+    if ((o->shape == SH_RECT || o->shape == SH_ROUND) && !o->rot && !c->sink) {
+        shadow(c, r, o->shape == SH_ROUND ? clampf(o->adj[0], 0, 0.5f) * MIN(r.w, r.h) : 0, 12 * z, 4 * z,
+            alpha(0xFF000000, a));
         return;
     }
-    if (!o->fill || c->sink) return;
-    struct rect q = R(r.x, r.y + 4 * z, r.w, r.h);
-    struct turn t;
-    struct canvas k = turned(c, &t, q, o->rot, o->mx, o->my);
-    if (is_open(o)) return;
-    for (int i = 9; i >= 0; i--) {
-        p_begin(&k);
-        shape_path(o->shape, q, o->adj, o->path);
-        if (i) p_stroke(i * 2.4f * z, alpha(0x09000000, a));
-        else p_fill(alpha(0x18000000, a));
-    }
+    // the shape in a small picture that loses its edges
+    double t = o->rot * M_PI / 180, w = fabs(r.w * cos(t)) + fabs(r.h * sin(t)),
+           h = fabs(r.w * sin(t)) + fabs(r.h * cos(t));
+    float s = (c->sink ? 0.86f : 0.47f) / z;
+    struct rect q = R(r.x + r.w / 2 - w / 2 - room, r.y + r.h / 2 - h / 2 - room, w + 2 * room, h + 2 * room);
+    struct image *p = image_new(ceilf(q.w * s), ceilf(q.h * s));
+    if (!p) return;
+    struct canvas k = image_canvas(p, s), e;
+    struct rect u = R(r.x - q.x, r.y - q.y + 4 * z, r.w, r.h);
+    struct turn turn;
+    e = turned(&k, &turn, u, o->rot, o->mx, o->my);
+    p_begin(&e);
+    shape_path(o->shape, u, o->adj, o->path);
+    if (o->shape == SH_FRAME || o->shape == SH_PATH) p_fill_eo(RGB(0));
+    else p_fill(RGB(0));
+    image_blur(p, c->sink ? 9 : 4);
+    draw_image(c, p, R(q.x, q.y, p->w / s, p->h / s), 0, a);
+    image_free(p);
 }
 
 static void prompt(struct canvas *c, struct obj *o, struct rect r, float z) {  // an empty place
@@ -1315,7 +1340,8 @@ static void prompt(struct canvas *c, struct obj *o, struct rect r, float z) {  /
     float w = text_w(f, fs, t);
     if (s->p.align == A_CENTER) x = (o->w - w) / 2;
     else if (s->p.align == A_RIGHT) x = o->w - o->mr - w;
-    if (s->p.list) disc(c, r.x + (x - 9) * z, r.y + (y + lh * 0.56f) * z, fs * 0.13f * z, alpha(ink, 0.45f));
+    if (s->p.list)
+        disc(c, r.x + (x - o->t->step + fs * 0.3f) * z, r.y + (y + lh * 0.56f) * z, fs * 0.13f * z, alpha(ink, 0.45f));
     text(c, f, fs * z, r.x + x * z, r.y + y * z, t, alpha(ink, 0.45f));
 }
 
@@ -1365,7 +1391,7 @@ void obj_draw(struct canvas *c, struct deck *d, struct slide *s, struct obj *o, 
         extras(q, o, r, z);
     }
     if (o->pic) {
-        draw_image(q, cut_of(o), r, 0, o->op);
+        pic_draw(q, o, r);
         if (o->kind == OB_PIC || o->role == RO_PIC)
             if (o->line && o->lw > 0) {
                 p_begin(q);

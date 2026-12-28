@@ -4,6 +4,7 @@
 // that are due go into a file which the desktop watches.
 #include "apps.h"
 #include <sys/random.h>
+#include "days.h"
 
 // days: how many more days until the end; rep: 0 no, 1 day, 2 week, 3 month, 4 year; mask: weekdays, bit 0 Sunday; nth:
 // the 2nd (2), the last (-1) such weekday of the month
@@ -22,56 +23,7 @@ static int view, at, cur, today_;
 static char query[120], file_[PATH_MAX];
 static struct scroll sc[3];
 static float ev_h = 44;
-static const char *const WD[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" },
-                         *const MN[] = { "January", "February", "March", "April", "May", "June", "July", "August",
-                             "September", "October", "November", "December" };
 static const u32 COLS[] = { 0x4C8DF6, 0x2FA36B, 0xE5484D, 0xE08A1E, 0x8E5BF0, 0xD6409F };
-
-static int to_day(int y, int m, int d) {
-    y -= m <= 2;
-    int e = (y >= 0 ? y : y - 399) / 400;
-    unsigned o = y - e * 400, q = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    return e * 146097 + (int)(o * 365 + o / 4 - o / 100 + q) - 719468;
-}
-
-static void from_day(int z, int *y, int *m, int *d) {
-    z += 719468;
-    int e = (z >= 0 ? z : z - 146096) / 146097;
-    unsigned o = z - e * 146097, a = (o - o / 1460 + o / 36524 - o / 146096) / 365, q = o - (365 * a + a / 4 - a / 100),
-             p = (5 * q + 2) / 153;
-    *d = q - (153 * p + 2) / 5 + 1;
-    *m = p < 10 ? p + 3 : p - 9;
-    *y = (int)a + e * 400 + (*m <= 2);
-}
-
-static int wday(int d) { return ((d + 4) % 7 + 7) % 7; }
-static int mdays(int y, int m) { return to_day(m == 12 ? y + 1 : y, m == 12 ? 1 : m + 1, 1) - to_day(y, m, 1); }
-
-static int now_day(int *min) {
-    time_t t = time(NULL);
-    struct tm m = *localtime(&t);
-    if (min) *min = m.tm_hour * 60 + m.tm_min;
-    return to_day(m.tm_year + 1900, m.tm_mon + 1, m.tm_mday);
-}
-
-static time_t moment(int day, int min) {
-    struct tm t = { .tm_isdst = -1, .tm_min = min };
-    from_day(day, &t.tm_year, &t.tm_mon, &t.tm_mday);
-    t.tm_year -= 1900;
-    t.tm_mon--;
-    return mktime(&t);
-}
-
-static const char *hm(int m) {
-    return P.clock24 ? sfmt("%02d:%02d", m / 60 % 24, m % 60)
-                     : sfmt("%d:%02d %s", (m / 60 + 11) % 12 + 1, m % 60, m / 60 % 24 < 12 ? "AM" : "PM");
-}
-
-static const char *day_str(int d) {
-    int y, m, k;
-    from_day(d, &y, &m, &k);
-    return sfmt("%s, %d %s %d", WD[wday(d)], k, MN[m - 1], y);
-}
 
 static bool starts(const struct ev_ *e, int d) {  // does it begin on this day?
     if (d < e->day || (e->until && d > e->until)) return false;
@@ -1149,6 +1101,25 @@ int app_calendar(int argc, char **argv) {
     snprintf(file_, sizeof(file_), "%s/.config/aura/calendar.ics", home_dir());
     if (argc > 1 && !strcmp(argv[1], "--agenda"))
         return agenda(argc > 2 ? atoi(argv[2]) : 14, argc > 3 ? argv[3] : NULL);
+    if (argc > 1 &&
+        !strcmp(argv[1], "--add")) {  // calendar --add "2027-01-03 15:00" "Lunch" [minutes before: a message]
+        int y, m, d, h = 0, mi = 0, n = argc > 3 ? sscanf(argv[2], "%d-%d-%d %d:%d", &y, &m, &d, &h, &mi) : 0;
+        if ((n != 3 && n != 5) || y < 1970 || y > 2200 || m < 1 || m > 12 || d < 1 || d > mdays(y, m) || h < 0 ||
+            h > 23 || mi < 0 || mi > 59 || !*argv[3])
+            return fputs("usage: calendar --add \"YYYY-MM-DD [HH:MM]\" TITLE [MINUTES]\n", stderr), 2;
+        ics_read(file_);
+        struct ev_ e = { .uid = new_uid(),
+            .title = strdup(argv[3]),
+            .place = strdup(""),
+            .notes = strdup(""),
+            .day = to_day(y, m, d),
+            .remind = argc > 4 ? CLAMP(atoi(argv[4]), 0, 40000) : -1 };
+        e.all = n == 3, e.from = n == 3 ? 0 : h * 60 + mi, e.to = n == 3 ? 0 : MIN(e.from + 60, 1439);
+        ev_add(e);
+        if (ics_write(file_)) return fprintf(stderr, "calendar: %s\n", strerror(errno)), 1;
+        reminders();
+        return 0;
+    }
     ics_read(file_);
     at = cur = today_ = now_day(NULL);
     if (nv) reminders();

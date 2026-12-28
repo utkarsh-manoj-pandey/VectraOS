@@ -5,7 +5,12 @@
 static struct rdoc *d;
 static float zoom = 1, side_w = 220, sx;
 static struct scroll sc, out_sc;
-static bool side, finding, cased, setup, grid_open, link_open, fit = true;
+static bool side, finding, cased, setup, grid_open, link_open, fit = true, signs_open, para_open, count_open;
+static int tab;  // of the ribbon
+// the look that "Copy the look" has taken: 1 for one place, 2 until Esc
+static int brush;
+static struct cattr brush_c;
+static struct pattr brush_p;
 static char find[200], repl[200], link_buf[500];
 static int matches;
 static struct rect grid_at;
@@ -36,7 +41,15 @@ enum {
     X_ZOUT,
     X_ZFIT,
     X_Z100,
-    X_CLEAR
+    X_CLEAR,
+    X_BRUSH,
+    X_CONTENTS,
+    X_CAPTION,
+    X_PARA,
+    X_COUNT,
+    X_LOOKUP,
+    X_ALL,
+    X_TIME
 };
 
 // ---- templates ----------------------------------------------------------------------------------
@@ -195,7 +208,7 @@ static void preview(struct ui *u, struct rect k, int i) {
     }
     float z = k.w / p[i]->pw;
     rd_draw(u->c, p[i], k.x, k.y, z, 0, p[i]->ph, false);
-    doc_band(u->c, p[i], 0, k.x, k.y, z);
+    doc_band(u->c, p[i], 0, k.x, k.y, z, 0);
 }
 
 static bool insert_pic(const char *p) {
@@ -227,8 +240,10 @@ static struct office of = { .app = "writer",
     .title = "Writer",
     .what = "document",
     .ext = "docx",
-    .reads = "docx odt rtf html htm md markdown txt",
-    .writes = "docx html htm md markdown txt text",
+    .reads = "docx docm dotx odt ott rtf doc dot epub html htm md markdown txt",
+    .writes = "docx odt rtf epub html htm md markdown txt text",
+    .kinds =
+        "docx Word document|odt OpenDocument text|rtf Rich text|epub E-book|pdf PDF document|html Web page|md Markdown|txt Plain text",
     .ntmpl = LEN(TMPL),
     .tmpl = tmpl,
     .ratio = 1.32f,
@@ -243,6 +258,126 @@ static struct office of = { .app = "writer",
     .loss = loss,
     .suggest = suggest,
     .picked = picked };
+
+// ---- contents, captions, the copied look --------------------------------------------------------
+#define TOC_MARK "Contents"
+
+static bool toc_line(const struct para *p) {  // an entry: "text<tab>number" with the dotted right stop
+    return p->a.tab[0] && TAB_HOW(p->a.tab[0]) == TS_RIGHT && TAB_LEAD(p->a.tab[0]) && strchr(p->s, '\t');
+}
+
+static int toc_at(int *end) {  // first line of the list of contents, -1 = none
+    for (int i = 0; i < d->np; i++) {
+        if (!toc_line(d->p[i])) continue;
+        int z = i;
+        while (z + 1 < d->np && toc_line(d->p[z + 1])) z++;
+        if (z > i || (i && !strcmp(d->p[i - 1]->s, TOC_MARK))) {
+            *end = z;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void contents(void) {
+    rd_layout(d);
+    int end = -1, at = toc_at(&end), n = 0;
+    for (int i = 0; i < d->np; i++) n += d->st[d->p[i]->a.style].outline > 0 && d->p[i]->n && !d->p[i]->a.tbl;
+    if (!n) {
+        say("There are no headings yet. Give the titles of your parts the style “Heading 1” or “Heading 2”.", true);
+        return;
+    }
+    if (at < 0 && d->p[d->c.p]->a.tbl) {
+        say("Put the cursor outside of the table.", true);
+        return;
+    }
+    // twice: the list itself moves the headings to later pages
+    for (int turn = 0; turn < 2; turn++) {
+        rd_layout(d);
+        struct str o = { 0 };
+        u8 lev[2000];
+        int k = 0;
+        for (int i = 0; i < d->np && k < LEN(lev); i++) {
+            struct para *p = d->p[i];
+            int l = d->st[p->a.style].outline;
+            if (!l || !p->n || p->a.tbl) continue;
+            if (k) put(&o, "\n", 1);
+            if (*p->mark) putf(&o, "%s ", p->mark);
+            for (const char *s = p->s; *s; s++) put(&o, *s == '\v' || *s == '\t' ? " " : s, 1);
+            putf(&o, "\t%d", rd_page_of(d, p->l ? p->l[0].y : p->y) + 1);
+            lev[k++] = l;
+        }
+        put(&o, "", 1);
+        if (!turn) rd_group(d);
+        if (at >= 0) {
+            rd_select(d, (struct rpos){ at, 0 }, (struct rpos){ end, d->p[end]->n });
+            rd_insert(d, o.b, -1);
+        } else {
+            if (d->p[d->c.p]->n) {
+                rd_select(d, (struct rpos){ d->c.p, 0 }, (struct rpos){ d->c.p, 0 });
+                rd_insert(d, "\n", 1);
+                rd_select(d, (struct rpos){ d->c.p - 1, 0 }, (struct rpos){ d->c.p - 1, 0 });
+            }
+            int h = d->c.p;
+            rd_insert(d, TOC_MARK "\n", -1);
+            at = d->c.p;
+            rd_insert(d, o.b, -1);
+            struct rpos z = d->c;
+            rd_select(d, (struct rpos){ h, 0 }, (struct rpos){ h, d->p[h]->n });
+            rd_paras(d, RP_STYLE, (struct pattr){ .style = S_NORMAL });
+            rd_chars(d, RC_BOLD | RC_SIZE, (struct cattr){ .fl = C_BOLD, .size = 32 });
+            d->c = z;
+        }
+        end = at + k - 1;
+        float wide = d->pw - d->ml - d->mr;
+        for (int i = 0; i < k; i++) {
+            rd_select(d, (struct rpos){ at + i, 0 }, (struct rpos){ at + i, d->p[at + i]->n });
+            struct pattr a = { .style = S_NORMAL, .left = (lev[i] - 1) * 18.0f, .after = 3 };
+            a.tab[0] = (int)(wide * 2 + 0.5f) | TS_RIGHT << 12 | 1 << 14;
+            rd_paras(d, RP_STYLE, a);
+            rd_paras(d, RP_LEFT | RP_AFTER | RP_TABS, a);
+        }
+        rd_select(d, (struct rpos){ end, d->p[end]->n }, (struct rpos){ end, d->p[end]->n });
+        free(o.b);
+    }
+    say(sfmt("Contents: %d headings", n), false);
+}
+
+static void caption_here(void) {
+    int n = 1;
+    for (int i = 0; i < d->np; i++)
+        if (i < d->c.p && d->p[i]->a.style == S_CAPTION && !strncmp(d->p[i]->s, "Figure ", 7)) n++;
+    rd_group(d);
+    if (d->p[d->c.p]->n || d->p[d->c.p]->a.tbl) {
+        if (d->p[d->c.p]->a.tbl) {
+            say("Put the cursor below the table or picture.", true);
+            return;
+        }
+        rd_select(d, (struct rpos){ d->c.p, d->p[d->c.p]->n }, (struct rpos){ d->c.p, d->p[d->c.p]->n });
+        rd_insert(d, "\n", 1);
+    }
+    rd_paras(d, RP_STYLE, (struct pattr){ .style = S_CAPTION });
+    rd_insert(d, sfmt("Figure %d: ", n), -1);
+}
+
+static void brush_take(bool stay) {
+    brush = stay ? 2 : 1;
+    brush_c = rd_look(d);
+    brush_p = d->p[d->c.p]->a;
+    say(stay ? "Select texts, one after the other. Esc ends it." : "Now select the text that shall look the same.",
+        false);
+}
+
+static void brush_use(void) {
+    int last = brush;
+    rd_group(d);
+    brush_c.pic = 0;
+    rd_chars(d, RC_BOLD | RC_ITALIC | RC_UNDER | RC_STRIKE | RC_SUPER | RC_SUB | RC_FONT | RC_SIZE | RC_COLOR | RC_HI,
+        brush_c);
+    if (d->a.p != d->c.p || abs(d->a.i - d->c.i) == d->p[d->c.p]->n)
+        rd_paras(d, RP_ALIGN | RP_LINE | RP_BEFORE | RP_AFTER | RP_SHADE, brush_p);
+    if (last == 1) brush = 0;
+}
 
 // ---- what menus and keys do ---------------------------------------------------------------------
 static void set_zoom(float z, struct rect view) {
@@ -298,7 +433,9 @@ static void do_it(struct ui *u, int x) {
         u->focus = 0;
         break;
     }
-    case X_PIC: of_pick(PICK_OTHER, "Insert a picture", "png jpg jpeg gif bmp"); break;
+    case X_PIC:
+        of_pick(PICK_OTHER, "Insert a picture", "png jpg jpeg jfif gif bmp webp tif tiff ico svg wmf emf");
+        break;
     case X_BREAK: {
         rd_group(d);
         if (rd_some(d)) rd_delete(d);
@@ -330,15 +467,56 @@ static void do_it(struct ui *u, int x) {
     case X_UNDO: rd_undo(d, false); break;
     case X_REDO: rd_undo(d, true); break;
     case X_CLEAR: rd_chars(d, RC_CLEAR, (struct cattr){ 0 }); break;
+    case X_BRUSH:
+        if (brush) brush = 0;
+        else brush_take(false);
+        O->take_focus = true;
+        break;
+    case X_CONTENTS:
+        contents();
+        O->take_focus = true;
+        break;
+    case X_CAPTION:
+        caption_here();
+        O->take_focus = true;
+        break;
+    case X_PARA: para_open = true; break;
+    case X_COUNT: count_open = true; break;
+    case X_LOOKUP: {
+        char *t = rd_some(d) ? rd_text(d, true) : NULL, w[80] = "";
+        if (t) snprintf(w, sizeof(w), "%.*s", (int)strcspn(t, "\n\t"), t);
+        free(t);
+        if (!*w) {  // the word at the cursor
+            const char *s = d->p[d->c.p]->s;
+            int a = d->c.i, z = a;
+            while (a > 0 && (isalpha((u8)s[a - 1]) || (u8)s[a - 1] >= 0x80)) a--;
+            while (isalpha((u8)s[z]) || (u8)s[z] >= 0x80) z++;
+            snprintf(w, sizeof(w), "%.*s", MIN(z - a, 79), s + a);
+        }
+        if (*w) launch(sfmt("dictionary %s", shell_quote(w)));
+        else say("Put the cursor into a word first.", false);
+        break;
+    }
+    case X_ALL:
+        rd_select(d, (struct rpos){ 0, 0 }, (struct rpos){ d->np - 1, d->p[d->np - 1]->n });
+        O->take_focus = true;
+        break;
+    case X_TIME:
+        strftime(day, sizeof(day), "%H:%M", &m);
+        rd_group(d);
+        rd_insert(d, day, -1);
+        O->take_focus = true;
+        break;
     }
 }
 
 static const char *TABLE_MENU =
-    "Row above|Row below|Column to the left|Column to the right|-|Join or split cells|Header row on or off|Lines on or off|-|trash:Delete row|trash:Delete column|trash:Delete table";
+    "Row above|Row below|Column to the left|Column to the right|-|Join or split cells|Header row on or off|Lines on or off|Fit columns to the text|-|align-top:Text at the top|align-middle:Text in the middle|align-bottom:Text at the bottom|-|align-left:Table at the left|align-center:Table in the middle|align-right:Table at the right|-|trash:Delete row|trash:Delete column|trash:Delete table";
 
 static void table_menu(int m) {
-    static const int W[] = { RT_ROW_ABOVE, RT_ROW_BELOW, RT_COL_LEFT, RT_COL_RIGHT, -1, RT_JOIN, RT_HEAD, RT_LINES, -1,
-        RT_DEL_ROW, RT_DEL_COL, RT_DEL };
+    static const int W[] = { RT_ROW_ABOVE, RT_ROW_BELOW, RT_COL_LEFT, RT_COL_RIGHT, -1, RT_JOIN, RT_HEAD, RT_LINES,
+        RT_FIT, -1, RT_TOP, RT_MIDDLE, RT_BOTTOM, -1, RT_LEFT, RT_CENTER, RT_RIGHT, -1, RT_DEL_ROW, RT_DEL_COL,
+        RT_DEL };
     if (m >= 0 && m < LEN(W) && W[m] >= 0) {
         rd_table_do(d, W[m], 0);
         O->take_focus = true;
@@ -346,53 +524,245 @@ static void table_menu(int m) {
 }
 
 // ---- parts of the window ------------------------------------------------------------------------
-static void toolbar(struct ui *u, struct rect b) {
-    fill(u->c, b, T.side);
-    fill(u->c, R(b.x, b.y + b.h - 1, b.w, 1), T.line);
-    b = inset2(b, 8, 0);
-    struct rect right = cut_right(&b, 62);
-    struct pattr p = d->p[d->c.p]->a;
-    static char st[2600];
-    int n = 0;
-    *st = 0;
-    for (int i = 0; i < d->nst; i++) n += snprintf(st + n, sizeof(st) - n, "%s%.40s", i ? "|" : "", d->st[i].name);
-    static int s;
-    s = p.style;
-    struct rect r = center(cut_left(&b, 112), 108, 29);
-    if (dropdown(u, r, st, &s)) {
-        rd_paras(d, RP_STYLE, (struct pattr){ .style = s });
-        O->take_focus = true;
-    }
-    tooltip(u, r, "Paragraph style (Ctrl+0 to 4)");
-    if (rich_tools(u, &b, d, true)) O->take_focus = true;
-    tool_gap(u, &b);
-    bool tb = p.tbl;
-    if (b.w > 34 && tool(u, &b, "plus", "Insert a table, a picture, a link…", false)) {
-        menu_open(u, "insert");
-        grid_at = R(b.x - 31, b.y, 31, b.h);
-    }
-    int in = menu(u, "insert",
-        tb ? "table:!Table…|image:Picture…|link:Link…\tCtrl+K|-|page-break:!Page break\tCtrl+Enter|minus:Line|calendar:Date"
-           : "table:Table…|image:Picture…|link:Link…\tCtrl+K|-|page-break:Page break\tCtrl+Enter|minus:Line|calendar:Date");
-    static const int IN[] = { 0, X_PIC, X_LINK, 0, X_BREAK, X_RULE, X_DATE };
-    if (in == 0) {
-        grid_open = true;
-        u->again = true;
-    } else if (in > 0) do_it(u, IN[in]);
-    if (tb && tool(u, &b, "table", "Change this table", false)) menu_open(u, "table");
-    table_menu(menu(u, "table", TABLE_MENU));
-    color c;
-    if (tb && color_tool(u, &b, "bucket", "Colour of the cell", "cell", p.shade, "None", &c)) {
-        rd_table_do(d, RT_SHADE, c);
-        O->take_focus = true;
-    }
-    if (tool(u, &right, "search", "Find and replace (Ctrl+F)", finding)) {
-        if (finding) {
-            finding = false;
+static void set_page(float w, float h) {
+    d->pw = w;
+    d->ph = h;
+    d->stale = true;
+    d->rev++;
+    d->saved = -2;
+    O->take_focus = true;
+}
+
+static void set_margins(float tb, float lr) {
+    d->mt = d->mb = tb * 28.3465f;
+    d->ml = d->mr = lr * 28.3465f;
+    set_page(d->pw, d->ph);
+}
+
+// the styles, each in its own look
+static void style_gallery(struct ribbon *b, const struct pattr *p) {
+    struct ui *u = b->u;
+    static const u8 S[] = { S_NORMAL, S_TITLE, S_SUBTITLE, S_H1, S_H2, S_H3, S_QUOTE, S_CODE };
+    for (int i = 0; i < LEN(S); i++) {
+        const struct rstyle *s = &d->st[S[i]];
+        struct rect q = rb_space(b, 74), k = R(q.x, q.y + 1, q.w - 2, 54);
+        bool on = p->style == S[i];
+        NOTE("button\t%s", s->name);
+        int h = ui_hit(u, ui_id(u, s->name, 0, 0), k);
+        round_fill(u->c, k, 5, RGB(0xFFFFFF));
+        round_line(u->c, k, 5, on ? 2 : 1, on || h & H_HOVER ? T.accent : T.line);
+        struct box old = clip_to(u->c, inset(k, 2));
+        float z = clampf(s->c.size / 2.0f, 9, 19);
+        int f = rd_face(d, &s->c);
+        const char *w = S[i] == S_CODE ? "x = 1" : "AaBb";
+        text_in(u->c, R(k.x, k.y + 2, k.w, 34), A_CENTER, f, z, w, s->c.col ? s->c.col : RGB(0x14171F));
+        text_in(u->c, R(k.x + 2, k.y + 36, k.w - 4, 15), A_CENTER, F_REG, T.fs - 3, s->name, RGB(0x59647C));
+        u->c->clip = old;
+        if (h & H_CLICK) {
+            rd_paras(d, RP_STYLE, (struct pattr){ .style = S[i] });
             O->take_focus = true;
-        } else do_it(u, X_FIND);
+        }
+        tooltip(u, k,
+            sfmt("Style “%s”%s", s->name,
+                i == 0                             ? " (Ctrl+0)"
+                    : S[i] >= S_H1 && S[i] <= S_H3 ? sfmt(" (Ctrl+%d)", S[i] - S_H1 + 1)
+                                                   : ""));
     }
-    if (tool(u, &right, "sidebar", "Outline", side)) do_it(u, X_OUTLINE);
+}
+
+static void ribbon(struct ui *u, struct rect *r) {
+    struct pattr p = d->p[d->c.p]->a;
+    bool tb = p.tbl;
+    enum { HOME, INSERT, LAYOUT, REFS, REVIEW, VIEW, TABLE };
+    static bool was_tb;
+    if (!tb && tab == TABLE) tab = HOME;
+    if (tb && !was_tb && tab == INSERT) tab = TABLE;  // a table was just made
+    was_tb = tb;
+    struct ribbon b;
+    if (!rb_begin(&b, u, r,
+            tb ? "Home|Insert|Layout|References|Review|View|*Table" : "Home|Insert|Layout|References|Review|View",
+            &tab))
+        return;
+    color c;
+    int m;
+    switch (tab) {
+    case HOME:
+        if (rb_big(&b, "paste", "Paste", "Paste (Ctrl+V)", 0)) rd_clip(d, CLIP_PASTE), O->take_focus = true;
+        m = rb_lines(&b, 124,
+            rd_some(d)  ? brush ? "cut:Cut|copy:Copy|brush:*Copy the look" : "cut:Cut|copy:Copy|brush:Copy the look"
+                : brush ? "cut:!Cut|copy:!Copy|brush:*Copy the look"
+                        : "cut:!Cut|copy:!Copy|brush:Copy the look");
+        if (m == 0 || m == 1) rd_clip(d, m ? CLIP_COPY : CLIP_CUT), O->take_focus = true;
+        if (m == 2) do_it(u, X_BRUSH);
+        rb_name(&b, "Clipboard");
+        if (rb_font(&b, d)) O->take_focus = true;
+        if (rb_para(&b, d, true)) O->take_focus = true;
+        style_gallery(&b, &p);
+        {
+            static char st[2600];
+            int n = 0;
+            *st = 0;
+            for (int i = 0; i < d->nst; i++)
+                n += snprintf(st + n, sizeof(st) - n, "%s%.40s", i ? "|" : "", d->st[i].name);
+            static int s;
+            s = p.style;
+            struct rect q = rb_space(&b, 126);
+            if (dropdown(u, center(cut_top(&q, 29), 122, 27), st, &s)) {
+                rd_paras(d, RP_STYLE, (struct pattr){ .style = s });
+                O->take_focus = true;
+            }
+            struct rect k = center(q, 122, 25);
+            if (button(u, k, "wand|Change style", B_SMALL | B_GHOST)) do_it(u, X_STYLE);
+            tooltip(u, k, "The style of this paragraph becomes what the paragraph looks like");
+        }
+        rb_name(&b, "Styles");
+        m = rb_lines(&b, 104,
+            finding ? "search:*Find|replace:Replace|check:Select all" : "search:Find|replace:Replace|check:Select all");
+        if (m == 0 && finding) finding = false, O->take_focus = true;
+        else if (m == 0 || m == 1) do_it(u, X_FIND);
+        else if (m == 2) do_it(u, X_ALL);
+        rb_name(&b, "Edit");
+        break;
+    case INSERT:
+        if (rb_big(&b, "page-break", "Page\nbreak", "The text goes on on a new page (Ctrl+Enter)", tb ? B_OFF : 0))
+            do_it(u, X_BREAK);
+        rb_name(&b, "Pages");
+        {
+            float x = b.x;
+            if (rb_big(&b, "table", "Table", "Rows and columns", tb ? B_OFF : grid_open ? B_ON : 0)) {
+                grid_open = true;
+                grid_at = R(x + 4, b.in.y, 50, 62);
+                u->again = true;
+            }
+        }
+        rb_name(&b, "Tables");
+        if (rb_big(&b, "image", "Picture", "Insert a picture from a file", 0)) do_it(u, X_PIC);
+        if (rb_big(&b, "minus", "Line", "A line across the page", tb ? B_OFF : 0)) do_it(u, X_RULE);
+        rb_name(&b, "Pictures");
+        if (rb_big(&b, "link", "Link", "To a web page or a mail address (Ctrl+K)", 0)) do_it(u, X_LINK);
+        rb_name(&b, "Links");
+        if (rb_big(&b, "layout", "Header\nand footer", "Texts at the top and bottom of every page", 0))
+            do_it(u, X_SETUP);
+        rb_name(&b, "Every page");
+        {
+            float x = b.x;
+            if (rb_big(&b, "hash", "Sign", "Letters and signs that no key has", signs_open ? B_ON : 0)) {
+                signs_open = true;
+                grid_at = R(x + 4, b.in.y, 50, 62);
+                u->again = true;
+            }
+        }
+        if (rb_big(&b, "calendar", "Date", "Today", 0)) do_it(u, X_DATE);
+        if (rb_big(&b, "clock", "Time", "Now", 0)) do_it(u, X_TIME);
+        rb_name(&b, "Text");
+        break;
+    case LAYOUT: {
+        if (rb_big(&b, "maximize", "Margins", "The empty space around the text", 0)) menu_open(u, "margins");
+        m = menu(u, "margins", "Normal: 2.5 cm|Narrow: 1.3 cm|Medium: 2 and 1.9 cm|Wide: 2.5 and 5 cm|-|Own margins…");
+        if (m == 0) set_margins(2.5f, 2.5f);
+        else if (m == 1) set_margins(1.27f, 1.27f);
+        else if (m == 2) set_margins(2.54f, 1.91f);
+        else if (m == 3) set_margins(2.54f, 5.08f);
+        else if (m == 5) do_it(u, X_SETUP);
+        bool wide = d->pw > d->ph;
+        if (rb_big(&b, wide ? "display" : "phone", wide ? "Sideways" : "Upright", "Turn the paper", 0))
+            set_page(d->ph, d->pw);
+        if (rb_big(&b, "file", "Paper", "Size of the paper", 0)) menu_open(u, "paper");
+        static const float PP[][2] = { { 595.3f, 841.9f }, { 419.5f, 595.3f }, { 841.9f, 1190.6f }, { 612, 792 },
+            { 612, 1008 } };
+        static char it[200];
+        int now = -1;
+        for (int i = 0; i < 5; i++)
+            if (fabsf(PP[i][0] - MIN(d->pw, d->ph)) < 3 && fabsf(PP[i][1] - MAX(d->pw, d->ph)) < 3) now = i;
+        snprintf(it, sizeof(it),
+            "%sA4\t21 × 29.7 cm|%sA5\t14.8 × 21 cm|%sA3\t29.7 × 42 cm|%sLetter\t8.5 × 11 in|%sLegal\t8.5 × 14 in",
+            now == 0 ? "*" : "", now == 1 ? "*" : "", now == 2 ? "*" : "", now == 3 ? "*" : "", now == 4 ? "*" : "");
+        m = menu(u, "paper", it);
+        if (m >= 0) set_page(PP[m][wide], PP[m][!wide]);
+        if (rb_big(&b, "sliders", "Page\nsetup", "Paper, margins, header and footer", 0)) do_it(u, X_SETUP);
+        rb_name(&b, "Page");
+        struct rect q = rb_space(&b, 316), r1 = cut_top(&q, 29), r2 = q;
+        static char f[4][12];
+        const float V[4] = { p.left / 28.3465f, p.right / 28.3465f, p.before, p.after };
+        static const char *const N[] = { "Left, cm", "Right, cm", "Before, pt", "After, pt" };
+        for (int i = 0; i < 4; i++) {
+            struct rect *row = i & 1 ? &r2 : &r1, k = cut_left(row, 158);
+            text_in(u->c, cut_left(&k, 74), A_LEFT, F_REG, T.fs - 1, N[i], T.dim);
+            if (u->focus != ptr_id(u, f[i])) snprintf(f[i], sizeof(f[i]), "%.4g", roundf(V[i] * 100) / 100);
+            if (textbox(u, center(cut_left(&k, 72), 70, 25), f[i], sizeof(f[i]), "0", E_NUMBER) == 1) {
+                char z[12];
+                snprintf(z, sizeof(z), "%s", f[i]);
+                for (char *s = z; *s; s++)
+                    if (*s == ',') *s = '.';
+                float v = clampf(atof(z), 0, i < 2 ? 14 : 200);
+                struct pattr a = { .left = v * 28.3465f, .right = v * 28.3465f, .before = v, .after = v };
+                rd_paras(d, (int[]){ RP_LEFT, RP_RIGHT, RP_BEFORE, RP_AFTER }[i], a);
+            }
+        }
+        if (rb_big(&b, "indent", "More…", "Indents, spacing, tab stops, lines around the paragraph", 0))
+            do_it(u, X_PARA);
+        rb_name(&b, "Paragraph");
+        break;
+    }
+    case REFS: {
+        int end;
+        bool have = toc_at(&end) >= 0;
+        if (rb_big(&b, "list-number", have ? "Update\ncontents" : "Contents", "A list of the headings with their pages",
+                0))
+            do_it(u, X_CONTENTS);
+        if (rb_big(&b, "sidebar", "Outline", "The headings beside the text", side ? B_ON : 0)) do_it(u, X_OUTLINE);
+        rb_name(&b, "Contents");
+        if (rb_big(&b, "tag", "Caption", "“Figure 1:” below a picture or table", 0)) do_it(u, X_CAPTION);
+        rb_name(&b, "Captions");
+        break;
+    }
+    case REVIEW:
+        if (rb_big(&b, "hash", "Count\nwords", "Words, letters, pages, time to read", 0)) do_it(u, X_COUNT);
+        rb_name(&b, "Text");
+        if (rb_big(&b, "book", "Look up", "The word at the cursor in the dictionary", 0)) do_it(u, X_LOOKUP);
+        rb_name(&b, "Words");
+        if (rb_big(&b, "search", "Find", "Find (Ctrl+F)", finding ? B_ON : 0)) do_it(u, X_FIND);
+        rb_name(&b, "Find");
+        break;
+    case VIEW:
+        if (rb_big(&b, "zoom-in", "Larger", "Ctrl++", 0)) set_zoom(zoom * 1.15f, R(0, 0, 0, 400));
+        if (rb_big(&b, "zoom-out", "Smaller", "Ctrl+−", 0)) set_zoom(zoom / 1.15f, R(0, 0, 0, 400));
+        if (rb_big(&b, "file", "100 %", "As large as on paper", 0)) set_zoom(1, R(0, 0, 0, 400));
+        if (rb_big(&b, "maximize", "Fit", "As wide as the window", fit ? B_ON : 0)) fit = true;
+        rb_name(&b, "Size");
+        if (rb_big(&b, "sidebar", "Outline", "The headings beside the text", side ? B_ON : 0)) do_it(u, X_OUTLINE);
+        if (rb_big(&b, "fullscreen", "Full\nscreen", "F11", u->state & 4 ? B_ON : 0)) do_it(u, X_FULL);
+        rb_name(&b, "Window");
+        break;
+    case TABLE:
+        m = rb_lines(&b, 132, "arrow-up:Row above|arrow-down:Row below|trash:Delete the row");
+        if (m >= 0) table_menu((int[]){ 0, 1, 17 }[m]);
+        m = rb_lines(&b, 144, "arrow-left:Column to the left|arrow-right:Column to the right|trash:Delete the column");
+        if (m >= 0) table_menu((int[]){ 2, 3, 18 }[m]);
+        rb_name(&b, "Rows and columns");
+        if (rb_big(&b, "merge", "Join or\nsplit", "Join the selected cells, or split a joined one", 0)) table_menu(5);
+        if (rb_big(&b, "columns", "Fit to\nthe text", "Columns as wide as their text", 0)) table_menu(8);
+        rb_name(&b, "Cells");
+        if (rb_big(&b, "layout", "Header\nrow", "The first row comes again on every page", 0)) table_menu(6);
+        if (rb_big(&b, "borders", "Lines", "Lines on or off", 0)) table_menu(7);
+        {
+            struct rect q = rb_space(&b, 34), k = cut_top(&q, 40);
+            if (color_tool(u, &k, "bucket", "Colour of the cell", "cell", p.shade, "None", &c)) {
+                rd_table_do(d, RT_SHADE, c);
+                O->take_focus = true;
+            }
+        }
+        rb_name(&b, "Look");
+        m = rb_lines(&b, 92, "align-top:Top|align-middle:Middle|align-bottom:Bottom");
+        if (m >= 0) table_menu(10 + m);
+        rb_name(&b, "Text in the cell");
+        m = rb_lines(&b, 116, "align-left:At the left|align-center:In the middle|align-right:At the right");
+        if (m >= 0) table_menu(14 + m);
+        if (rb_big(&b, "trash", "Delete\nthe table", NULL, 0)) table_menu(19);
+        rb_name(&b, "Whole table");
+        break;
+    }
+    rb_end(&b);
 }
 
 static void find_bar(struct ui *u, struct rect *r) {
@@ -442,7 +812,7 @@ static void outline(struct ui *u, struct rect r) {
             O->take_focus = true;
         }
         char t[200];
-        snprintf(t, sizeof(t), "%s", p->s);
+        snprintf(t, sizeof(t), "%s%s%s", p->mark, *p->mark ? "  " : "", p->s);
         for (char *q = t; *q; q++)
             if (*q == '\v' || *q == '\t') *q = ' ';
         text_in(u->c, R(k.x + 8 + (l - 1) * 14, k.y, k.w - 14 - (l - 1) * 14, k.h), A_LEFT, l == 1 ? F_MED : F_REG,
@@ -493,6 +863,10 @@ static void pages(struct ui *u, struct rect r) {
         u->focus = id;
         menu_open(u, "page");
     }
+    if (brush && inside(r, u->mx, u->my) && u->layer >= u->top_layer) {
+        u->cursor = CUR_CROSS;
+        if (u->released && rd_some(d)) brush_use();
+    }
     u32 rev = d->rev;
     bool was = d->reveal;
     if (rd_view(u, R(r.x, r.y, r.w - 12, r.h), d, x, y, z, foc) || d->rev != rev) {
@@ -524,7 +898,7 @@ static void pages(struct ui *u, struct rect r) {
         if (p.y > r.y + r.h || p.y + p.h < r.y) continue;
         shadow(u->c, p, 1, 10, 2, 0x38000000);
         fill(u->c, p, RGB(0xFFFFFF));
-        doc_band(u->c, d, g, p.x, p.y, z);
+        doc_band(u->c, d, g, p.x, p.y, z, RGB(0x667085));
         struct box b = clip_to(u->c, p);
         float from = MAX(g * step, (r.y - y) / z), to = MIN(g * step + d->ph, (r.y + r.h - y) / z);
         rd_draw(u->c, d, x, y, z, from, to, true);
@@ -596,7 +970,7 @@ static void status(struct ui *u, struct rect b) {
 }
 
 static void setup_dialog(struct ui *u) {
-    static char m[4][12], h[2][3][90], title[200], author[100];
+    static char m[4][12], h[2][3][90], h0[2][3][90], title[200], author[100];
     static int paper, wide, skip;
     static bool was;
     static const struct {
@@ -618,6 +992,8 @@ static void setup_dialog(struct ui *u) {
         snprintf(author, sizeof(author), "%s", d->author);
         for (int k = 0; k < 2; k++) {
             const char *s = k ? d->foot : d->head;
+            char own[200];
+            if (d->band[k].np) rd_band_text(d, k, own), s = own;
             for (int i = 0; i < 3; i++) {
                 int n = strcspn(s, i < 2 ? "|" : "");
                 snprintf(h[k][i], sizeof(h[k][i]), "%.*s", n, s);
@@ -625,6 +1001,7 @@ static void setup_dialog(struct ui *u) {
                 if (*s == '|') s++;
             }
         }
+        memcpy(h0, h, sizeof(h));
     }
     struct rect q = modal(u, 540, 452, "Page setup"), l = cut_top(&q, 32);
     text_in(u->c, cut_left(&l, 90), 0, F_REG, T.fs, "Paper", T.text);
@@ -689,9 +1066,11 @@ static void setup_dialog(struct ui *u) {
             *M[i] = clampf(v, 0, max);
         }
         d->skip_first = skip;
+        bool rich = d->band[0].np || d->band[1].np || d->band[2].np || d->band[3].np, same = !memcmp(h0, h, sizeof(h));
+        if (rich && !same) rd_band_drop(d);  // new words take the place of what another program made
         snprintf(d->title, sizeof(d->title), "%s", title);
         snprintf(d->author, sizeof(d->author), "%s", author);
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < 2 && !(rich && same); k++) {
             char *o = k ? d->foot : d->head;
             bool any = *h[k][0] || *h[k][1] || *h[k][2];
             for (int i = 0; i < 3; i++)
@@ -710,8 +1089,161 @@ static void setup_dialog(struct ui *u) {
     }
 }
 
+// everything about a paragraph
+static void para_dialog(struct ui *u) {
+    static char f[6][12], ts[RD_TABS][12];
+    static int kind[RD_TABS], lead[RD_TABS], first, keep, line;
+    static bool was;
+    static const float LH[] = { 1, 1.15f, 1.3f, 1.5f, 2 };
+    const struct pattr *p = &d->p[d->c.p]->a;
+    if (!was) {
+        was = true;
+        snprintf(f[0], 12, "%.4g", p->left / 28.3465f);
+        snprintf(f[1], 12, "%.4g", p->right / 28.3465f);
+        first = p->first > 0.5f ? 1 : p->first < -0.5f ? 2 : 0;
+        snprintf(f[2], 12, "%.4g", first ? fabsf(p->first) / 28.3465f : 1.25f);
+        snprintf(f[3], 12, "%.4g", p->before);
+        snprintf(f[4], 12, "%.4g", p->after);
+        line = 5;
+        for (int i = 0; i < 5; i++)
+            if (!p->fix && fabsf(p->line - LH[i]) < 0.03f) line = i;
+        snprintf(f[5], 12, "%.3g", p->line);
+        keep = p->keep;
+        for (int i = 0; i < RD_TABS; i++) {
+            u16 v = p->tab[i];
+            if (v) snprintf(ts[i], 12, "%.4g", TAB_AT(v) / 28.3465f);
+            else *ts[i] = 0;
+            kind[i] = v ? TAB_HOW(v) : 0;
+            lead[i] = v && TAB_LEAD(v);
+        }
+    }
+    struct rect q = modal(u, 560, 428, "Paragraph"), l;
+    static const char *const A_[] = { "Left, cm", "Right, cm", "", "Before, pt", "After, pt" };
+    for (int row = 0; row < 3; row++) {
+        l = cut_top(&q, 32);
+        cut_top(&q, 8);
+        text_in(u->c, cut_left(&l, 90), 0, F_MED, T.fs,
+            row == 0       ? "Indents"
+                : row == 1 ? "First line"
+                           : "Spacing",
+            T.text);
+        if (row == 1) {
+            dropdown(u, cut_left(&l, 170), "Like the others|Further in|Further out", &first);
+            cut_left(&l, 12);
+            if (first) textbox(u, cut_left(&l, 70), f[2], 12, "1.25", E_NUMBER);
+            if (first) text_in(u->c, inset2(l, 8, 0), 0, F_REG, T.fs - 1, "cm", T.dim);
+            continue;
+        }
+        for (int k = 0; k < 2; k++) {
+            int i = row ? 3 + k : k;
+            text_in(u->c, cut_left(&l, 72), 0, F_REG, T.fs - 1, A_[i], T.dim);
+            textbox(u, cut_left(&l, 70), f[i], 12, "0", E_NUMBER);
+            cut_left(&l, 14);
+        }
+    }
+    l = cut_top(&q, 32);
+    text_in(u->c, cut_left(&l, 90), 0, F_MED, T.fs, "Lines", T.text);
+    dropdown(u, cut_left(&l, 170), "Single|1.15|1.3|1.5|Double|Other", &line);
+    cut_left(&l, 12);
+    if (line == 5) textbox(u, cut_left(&l, 70), f[5], 12, "1.0", E_NUMBER);
+    cut_top(&q, 10);
+    l = cut_top(&q, 28);
+    cut_left(&l, 90);
+    checkbox(u, cut_left(&l, 220), "Keep with the next paragraph", &keep);
+    cut_top(&q, 8);
+    text_in(u->c, R(q.x, q.y, 90, 28), 0, F_MED, T.fs, "Tab stops", T.text);
+    for (int i = 0; i < 3; i++) {
+        l = cut_top(&q, 32);
+        cut_left(&l, 90);
+        textbox(u, cut_left(&l, 70), ts[i], 12, "cm", E_NUMBER);
+        cut_left(&l, 8);
+        dropdown(u, cut_left(&l, 130), "Left|Centre|Right|Decimal", &kind[i]);
+        cut_left(&l, 12);
+        checkbox(u, l, "Dots up to it", &lead[i]);
+        cut_top(&q, 5);
+    }
+    struct rect bt = cut_bottom(&q, 34);
+    bool ok = button(u, cut_right(&bt, 90), "Apply", B_PRIMARY) || ui_accept(u);
+    cut_right(&bt, 10);
+    bool no = button(u, cut_right(&bt, 90), "Cancel", 0) || ui_key(u, 0, KEY_ESC);
+    modal_end(u);
+    if (ok) {
+        for (int i = 0; i < 6; i++)
+            for (char *s = f[i]; *s; s++)
+                if (*s == ',') *s = '.';
+        struct pattr a = { 0 };
+        a.left = clampf(atof(f[0]), 0, 15) * 28.3465f;
+        a.right = clampf(atof(f[1]), 0, 12) * 28.3465f;
+        a.first = first ? clampf(atof(f[2]), 0, 10) * (first == 1 ? 28.3465f : -28.3465f) : 0;
+        a.before = clampf(atof(f[3]), 0, 300);
+        a.after = clampf(atof(f[4]), 0, 300);
+        a.line = line < 5 ? LH[line] : clampf(atof(f[5]), 0.5f, 6);
+        a.keep = keep;
+        int n = 0;
+        for (int i = 0; i < 3; i++) {
+            for (char *s = ts[i]; *s; s++)
+                if (*s == ',') *s = '.';
+            float at = atof(ts[i]) * 28.3465f;
+            if (at >= 4 && at < 2000) a.tab[n++] = (int)(at * 2 + 0.5f) | kind[i] << 12 | (lead[i] ? 1 : 0) << 14;
+        }
+        for (int i = 3; i < RD_TABS && n < RD_TABS; i++)
+            if (p->tab[i]) a.tab[n++] = p->tab[i];
+        for (int i = 1; i < n; i++)
+            for (int k = i; k > 0 && TAB_AT(a.tab[k - 1]) > TAB_AT(a.tab[k]); k--) {
+                u16 v = a.tab[k];
+                a.tab[k] = a.tab[k - 1], a.tab[k - 1] = v;
+            }
+        rd_group(d);
+        rd_paras(d, RP_LEFT | RP_RIGHT | RP_FIRST | RP_BEFORE | RP_AFTER | RP_LINE | RP_KEEP | RP_TABS, a);
+    }
+    if (ok || no) {
+        para_open = was = false;
+        O->take_focus = true;
+        u->again = true;
+    }
+}
+
+static void count_dialog(struct ui *u) {
+    int letters, words = rd_words(d, false, &letters), all = 0, paras = 0;
+    for (int i = 0; i < d->np; i++) {
+        paras += d->p[i]->n > 0;
+        for (const char *s = d->p[i]->s; *s; s++) all += (*s & 0xC0) != 0x80;
+    }
+    struct rect q = modal(u, 380, 312, "Count words");
+    static const char *const N[] = { "Pages", "Words", "Letters without spaces", "Letters with spaces", "Paragraphs",
+        "Time to read", "Time to read aloud" };
+    const int V[] = { d->npages, words, letters, all, paras, (words + 115) / 230, (words + 65) / 130 };
+    for (int i = 0; i < 7; i++) {
+        struct rect l = cut_top(&q, 28);
+        text_in(u->c, l, A_LEFT, F_REG, T.fs, N[i], T.dim);
+        text_in(u->c, l, A_RIGHT, F_MED, T.fs,
+            i < 5      ? sfmt("%d", V[i])
+                : V[i] ? sfmt("%d min", V[i])
+                       : "less than a minute",
+            T.text);
+        fill(u->c, R(l.x, l.y + 27, l.w, 1), T.line);
+    }
+    struct rect bt = cut_bottom(&q, 34);
+    bool ok = button(u, cut_right(&bt, 90), "Close", B_PRIMARY) || ui_accept(u) || ui_key(u, 0, KEY_ESC);
+    modal_end(u);
+    if (ok) {
+        count_open = false;
+        O->take_focus = true;
+        u->again = true;
+    }
+}
+
 static void dialogs(struct ui *u) {
     int rows, cols;
+    if (signs_open) {
+        const char *s = sign_grid(u, grid_at, &signs_open);
+        if (s) {
+            rd_insert(d, s, -1);
+            O->take_focus = true;
+        }
+    }
+    if (para_open) para_dialog(u);
+    if (count_open) count_dialog(u);
     if (grid_open && table_grid(u, grid_at, &grid_open, &rows, &cols)) {
         rd_insert_table(d, rows, cols);
         O->take_focus = true;
@@ -759,7 +1291,7 @@ static void dialogs(struct ui *u) {
 static void frame(struct ui *u, void *data) {
     (void)data;
     struct rect b, r = header_bar(u, 42, &b);
-    bool modal_on = of_blocked() || setup || link_open;
+    bool modal_on = of_blocked() || setup || link_open || para_open || count_open;
     int o = of_bar(u, &b, d->at > 0, d->at < d->nu);
     static const int OB[] = { 0, 0, X_SAVE, X_UNDO, X_REDO, X_PDF };
     if (o == OF_MENU) menu_open(u, "file");
@@ -773,7 +1305,8 @@ static void frame(struct ui *u, void *data) {
     if (m >= 0 && m < LEN(FM)) do_it(u, FM[m]);
     if (O->start) of_start(u, r);
     else {
-        toolbar(u, cut_top(&r, 40));
+        if (brush && ui_key(u, 0, KEY_ESC)) brush = 0;
+        ribbon(u, &r);
         if (finding) find_bar(u, &r);
         of_warn(u, &r);
         status(u, cut_bottom(&r, 26));
@@ -791,7 +1324,8 @@ static void frame(struct ui *u, void *data) {
             int m, k, x;
         } K[] = { { M_CTRL, 'N', X_NEW }, { M_CTRL, 'O', X_OPEN }, { M_CTRL, 'S', X_SAVE },
             { M_CTRL | M_SHIFT, 'S', X_SAVEAS }, { M_CTRL, 'P', X_PDF }, { M_CTRL, 'F', X_FIND },
-            { M_CTRL, 'H', X_REPLACE }, { M_CTRL, 'K', X_LINK }, { 0, KEY_F11, X_FULL } };
+            { M_CTRL, 'H', X_REPLACE }, { M_CTRL, 'K', X_LINK }, { M_CTRL | M_SHIFT, 'C', X_BRUSH },
+            { 0, KEY_F9, X_CONTENTS }, { 0, KEY_F7, X_LOOKUP }, { 0, KEY_F11, X_FULL } };
         for (int i = 0; i < LEN(K); i++)
             if (ui_key(u, K[i].m, K[i].k)) {
                 do_it(u, K[i].x);
@@ -820,6 +1354,8 @@ static void frame(struct ui *u, void *data) {
     dialogs(u);
     of_end(u);
 }
+
+const struct office *office_writer(void) { return &of; }
 
 int app_writer(int c, char **v) {
     rd_paste_pic = insert_pic;

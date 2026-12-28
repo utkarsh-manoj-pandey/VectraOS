@@ -632,10 +632,11 @@ int sort_main(int argc, char **argv) {
 }
 
 int uniq_main(int argc, char **argv) {
-    int o, c = 0, d = 0, u = 0, ic = 0, sf = 0, sc = 0, w = 0;
+    int o, c = 0, d = 0, u = 0, ic = 0, sf = 0, sc = 0, w = 0, all = 0;
     static const struct option L[] = { { "count", 0, 0, 'c' }, { "repeated", 0, 0, 'd' }, { "unique", 0, 0, 'u' },
-        { "ignore-case", 0, 0, 'i' }, { 0 } };
-    while ((o = getopt_long(argc, argv, "cduif:s:w:", L, NULL)) != -1) switch (o) {
+        { "all-repeated", 0, 0, 'D' }, { "ignore-case", 0, 0, 'i' }, { 0 } };
+    while ((o = getopt_long(argc, argv, "cdDuif:s:w:", L, NULL)) != -1) switch (o) {
+        case 'D': all = 1; break;
         case 'c': c = 1; break;
         case 'd': d = 1; break;
         case 'u': u = 1; break;
@@ -671,10 +672,12 @@ int uniq_main(int argc, char **argv) {
             same = !(w ? ic ? strncasecmp(x, y, w) : strncmp(x, y, w) : ic ? strcasecmp(x, y) : strcmp(x, y));
         }
         if (same) {
+            if (all && k == 1) puts(p);
+            if (all) puts(b);
             k++;
             continue;
         }
-        if (p && !(d && k == 1) && !(u && k > 1)) {
+        if (p && !all && !(d && k == 1) && !(u && k > 1)) {
             if (c) printf("%7ld %s\n", k, p);
             else puts(p);
         }
@@ -3307,22 +3310,8 @@ static int shown_rows(const char *s, int W) {
     return MAX(1, (w + W - 1) / W);
 }
 
-int less_main(int argc, char **argv) {
-    // git and others ask through LESS: F = no pager for a short text, X = leave the text on the screen
-    const char *env = getenv("LESS");
-    int fit = env && strchr(env, 'F'), stay = env && strchr(env, 'X');
-    int o;
-    while ((o = getopt(argc, argv, "RFXSNinme")) != -1)
-        if (o == '?') return usage();
-        else if (o == 'F') fit = 1;
-        else if (o == 'X') stay = 1;
-    FILE *f = optind < argc ? open_in(argv[optind]) : stdin;
-    if (!f) return 1;
-    if (!isatty(1)) return copy_fd(fileno(f), 1) ? 1 : 0;
-    if (f == stdin && isatty(0)) return usage();
-    int n;
-    struct line *l = slurp_lines(f, &n, 0);
-    char title[256];
+// shows lines page by page; fit: no pages when all fit on the screen; tty: the keys do not come from standard input
+static int pages(struct line *l, int n, const char *title, int fit, int stay, int tty) {
     if (fit) {
         int rows = 0, w = term_width(), h = term_height();
         for (int i = 0; i < n && rows < h; i++) rows += shown_rows(l[i].s, w);
@@ -3331,14 +3320,13 @@ int less_main(int argc, char **argv) {
             return 0;
         }
     }
-    snprintf(title, sizeof(title), "%s", optind < argc ? argv[optind] : "standard input");
     struct {
         int line;
         char *s;
     } *r = NULL;
     int nr = 0, W = 0, H = 0, top = 0;
     char q[128] = "";
-    if (f == stdin) {
+    if (tty) {
         int t = open("/dev/tty", O_RDWR);
         if (t >= 0) {
             dup2(t, 0);
@@ -3461,4 +3449,28 @@ int less_main(int argc, char **argv) {
     printf(stay ? "\r\033[K" : "\033[?1049l");
     term_raw(0);
     return 0;
+}
+
+int page_text(FILE *f, const char *title) {
+    int n;
+    struct line *l = slurp_lines(f, &n, 0);
+    return pages(l, n, title, 1, 0, 0);
+}
+
+int less_main(int argc, char **argv) {
+    // git and others ask through LESS: F = no pager for a short text, X = leave the text on the screen
+    const char *env = getenv("LESS");
+    int fit = env && strchr(env, 'F'), stay = env && strchr(env, 'X');
+    int o;
+    while ((o = getopt(argc, argv, "RFXSNinme")) != -1)
+        if (o == '?') return usage();
+        else if (o == 'F') fit = 1;
+        else if (o == 'X') stay = 1;
+    FILE *f = optind < argc ? open_in(argv[optind]) : stdin;
+    if (!f) return 1;
+    if (!isatty(1)) return copy_fd(fileno(f), 1) ? 1 : 0;
+    if (f == stdin && isatty(0)) return usage();
+    int n;
+    struct line *l = slurp_lines(f, &n, 0);
+    return pages(l, n, optind < argc ? argv[optind] : "standard input", fit, stay, f == stdin);
 }

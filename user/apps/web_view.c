@@ -324,19 +324,7 @@ struct image *web_picture(const char *d, size_t n, const char *type, int *w, int
         draw_done();
         return m;
     }
-    struct image *m = image_decode(d, n);
-    if (!m) return NULL;
-    *w = m->w;
-    *h = m->h;
-    float k = sqrtf(2.4e6f / ((float)m->w * m->h));
-    if (k < 1) {
-        struct image *t = image_scaled(m, MAX(1, m->w * k), MAX(1, m->h * k));
-        if (t) {
-            image_free(m);
-            m = t;
-        }
-    }
-    return m;
+    return image_decode_most(d, n, 2.4e6f, w, h);
 }
 
 // ---- styles and layout when something changed ---------------------------------------------------

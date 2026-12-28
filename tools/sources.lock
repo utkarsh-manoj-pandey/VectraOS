@@ -1,7 +1,83 @@
 {
+ "agl/LICENSE.md": {
+  "url": "https://raw.githubusercontent.com/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/LICENSE.md",
+  "sha256": "58147d341e7a34aa2196862395a34d2fd95716c41d5ed26efb59ab0e12f92089"
+ },
+ "agl/glyphlist.txt": {
+  "url": "https://raw.githubusercontent.com/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/glyphlist.txt",
+  "sha256": "a3b2f61ced9f3644cc0d4ecde5c59df34ca286c689d9484a43a710a81c466789"
+ },
+ "agl/zapfdingbats.txt": {
+  "url": "https://raw.githubusercontent.com/adobe-type-tools/agl-aglfn/4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6/zapfdingbats.txt",
+  "sha256": "f6394e3cb8a447e84a1dad75d4baaf2aa7f45dc104faf369f4720e1a774ef2dc"
+ },
  "bearssl": {
   "url": "https://bearssl.org/bearssl-0.6.tar.gz",
   "sha256": "6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14"
+ },
+ "caladea/Caladea-Bold.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/13c010f766052c13fa9cc8c656008cee55fb4775/ofl/caladea/Caladea-Bold.ttf",
+  "sha256": "ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742"
+ },
+ "caladea/Caladea-BoldItalic.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/13c010f766052c13fa9cc8c656008cee55fb4775/ofl/caladea/Caladea-BoldItalic.ttf",
+  "sha256": "ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0"
+ },
+ "caladea/Caladea-Italic.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/13c010f766052c13fa9cc8c656008cee55fb4775/ofl/caladea/Caladea-Italic.ttf",
+  "sha256": "4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb"
+ },
+ "caladea/Caladea-Regular.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/13c010f766052c13fa9cc8c656008cee55fb4775/ofl/caladea/Caladea-Regular.ttf",
+  "sha256": "f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd"
+ },
+ "caladea/OFL.txt": {
+  "url": "https://raw.githubusercontent.com/google/fonts/13c010f766052c13fa9cc8c656008cee55fb4775/ofl/caladea/OFL.txt",
+  "sha256": "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213"
+ },
+ "carlito/Carlito-Bold.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito/Carlito-Bold.ttf",
+  "sha256": "bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db"
+ },
+ "carlito/Carlito-BoldItalic.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito/Carlito-BoldItalic.ttf",
+  "sha256": "b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517"
+ },
+ "carlito/Carlito-Italic.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito/Carlito-Italic.ttf",
+  "sha256": "0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c"
+ },
+ "carlito/Carlito-Regular.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito/Carlito-Regular.ttf",
+  "sha256": "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595"
+ },
+ "carlito/OFL.txt": {
+  "url": "https://raw.githubusercontent.com/google/fonts/605c9f29dd5770762bd7ee8ea8ac4ae7664b2b7b/ofl/carlito/OFL.txt",
+  "sha256": "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00"
+ },
+ "comic-neue/ComicNeue-Bold.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue/ComicNeue-Bold.ttf",
+  "sha256": "3e7e5fccfd7e0788f317b43312151c1bd5cf058c9697a8d83eac3939050bd61e"
+ },
+ "comic-neue/ComicNeue-BoldItalic.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue/ComicNeue-BoldItalic.ttf",
+  "sha256": "5c312c2a2fa64eee82f3b87fcfab8f3b12a5e59b043124401d322eb323cfbf16"
+ },
+ "comic-neue/ComicNeue-Italic.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue/ComicNeue-Italic.ttf",
+  "sha256": "e06bfd1552f5c9464c5665733ffd69239b0593885dbb9e059688a5900f78cf98"
+ },
+ "comic-neue/ComicNeue-Regular.ttf": {
+  "url": "https://raw.githubusercontent.com/google/fonts/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue/ComicNeue-Regular.ttf",
+  "sha256": "a0ee5a37c8b27c4db0700137d928598b1e23b0089e1546a8961909176b779360"
+ },
+ "comic-neue/OFL.txt": {
+  "url": "https://raw.githubusercontent.com/google/fonts/6b14a9ece26ffab0a37c9a697faf75b36f31f883/ofl/comicneue/OFL.txt",
+  "sha256": "7c38a22e5878e60fe423360553e63dd7be23d29f1f60336034935dbfc96e8320"
+ },
+ "dejavu": {
+  "url": "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2",
+  "sha256": "fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7"
  },
  "dr_libs/dr_flac.h": {
   "url": "https://raw.githubusercontent.com/mackron/dr_libs/09e1d68709127b32e74c0029e04198df6ee0b4b2/dr_flac.h",
@@ -15,6 +91,30 @@
   "url": "https://raw.githubusercontent.com/mackron/dr_libs/dfbebc36e7a17a0f9511798c1bd77d96f0e74413/dr_wav.h",
   "sha256": "b5e762adf507b1d7ed02bc479475b5520a80522f32fa8e25701c4279e50f5969"
  },
+ "ffmpeg": {
+  "url": "https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz",
+  "sha256": "05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41"
+ },
+ "gelasio/Gelasio-Bold.ttf": {
+  "url": "https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Bold.ttf",
+  "sha256": "e0ef3addf1acf35f5c6aef2be00d0a2c01363bf70a5950e16650976051a0c462"
+ },
+ "gelasio/Gelasio-BoldItalic.ttf": {
+  "url": "https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-BoldItalic.ttf",
+  "sha256": "aa87e21b46aef3dcb50a68dc6e1946f0c0a9819d067e4be6a98a6daa8f5b3c16"
+ },
+ "gelasio/Gelasio-Italic.ttf": {
+  "url": "https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Italic.ttf",
+  "sha256": "1d8bda4ff258bb8251eae4f7d7500c8d97d084136192bb264bc2305168765d1b"
+ },
+ "gelasio/Gelasio-Regular.ttf": {
+  "url": "https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/fonts/ttf/Gelasio-Regular.ttf",
+  "sha256": "48c797fbe0e07c48a18cb962e7bdfa23f19618327dddf54093265328dc9eb39d"
+ },
+ "gelasio/OFL.txt": {
+  "url": "https://raw.githubusercontent.com/SorkinType/Gelasio/7ab20e7e5c42791e603b9ee3201a0b49849cfdb2/OFL.txt",
+  "sha256": "b393cb01867c919b44381512120dc3e4c954c7b47e2035c405f3a324799a4d29"
+ },
  "inter": {
   "url": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
   "sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
@@ -26,6 +126,10 @@
  "liberation-fonts": {
   "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
   "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+ },
+ "libwebp": {
+  "url": "https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz",
+  "sha256": "93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136"
  },
  "limine": {
   "url": "https://github.com/limine-bootloader/limine/releases/download/v12.12.0/limine-binary.tar.xz",
@@ -47,6 +151,10 @@
   "url": "https://github.com/richgel999/miniz/releases/download/3.1.0/miniz-3.1.0.zip",
   "sha256": "f9d3e769ec5fd5583955a3c22eea457fe806be0d507805966d1a5b0410c77dda"
  },
+ "nasm": {
+  "url": "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz",
+  "sha256": "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148"
+ },
  "pl_mpeg/pl_mpeg.h": {
   "url": "https://raw.githubusercontent.com/phoboslab/pl_mpeg/c871f2be022ece7ef4f64230b4fb8e1fb9eb6023/pl_mpeg.h",
   "sha256": "3a8cb30c83c2a1147719c30fe0c8b93da2987aa43140077c575b39aaa75fc2c9"
@@ -54,6 +162,10 @@
  "quickjs": {
   "url": "https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz",
   "sha256": "28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd"
+ },
+ "sqlite": {
+  "url": "https://sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+  "sha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"
  },
  "stb/stb_image.h": {
   "url": "https://raw.githubusercontent.com/nothings/stb/1da9ade1e66195252114f5da497f244704a6c58d/stb_image.h",
@@ -70,5 +182,13 @@
  "tinycc": {
   "url": "https://github.com/TinyCC/tinycc/archive/812efdd02eca37ff7602602550f1752f367ef38e.tar.gz",
   "sha256": "85bb1d5d3a1bb03cce6584c2ddb6cc20efeffddaa859ced8719c7506d8cf24ae"
+ },
+ "wordnet/plus-json.zip": {
+  "url": "https://github.com/globalwordnet/english-wordnet/releases/download/2026-edition/english-wordnet-2026-plus-json.zip",
+  "sha256": "28c4e69e6efa1754a4cf38e48520548cdd70a67371dbe82d83f9df0a9b5feae5"
+ },
+ "x264": {
+  "url": "https://github.com/mirror/x264/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz",
+  "sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9"
  }
 }

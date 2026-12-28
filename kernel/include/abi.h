@@ -475,10 +475,15 @@ struct vx_input {
     s32 value;
 };
 
-#define VX_KEY 1   // value 1 = press, 0 = release, 2 = autorepeat
-#define VX_REL 2   // code 0 = x, 1 = y, 8 = vertical wheel, 6 = horizontal wheel
-#define VX_ABS 3   // code 0 = x, 1 = y; value scaled to 0..65535
-#define VX_LED 17  // write only; value: bit 0 num lock, 1 caps lock, 2 scroll lock
+#define VX_KEY 1  // value 1 = press, 0 = release, 2 = autorepeat
+#define VX_REL 2  // code 0 = x, 1 = y, 8 = vertical wheel, 6 = horizontal wheel
+#define VX_ABS 3  // code 0 = x, 1 = y; value scaled to 0..65535
+// A finger on a touchpad: code = its number, + 0x100 when it looks like a palm; value = x | y << 16, both 0..65535.
+// After those of one moment comes the end: code = buttons | fingers << 8, value = the size of the pad in 0.1 mm,
+// width | height << 16.
+#define VX_TOUCH     4
+#define VX_TOUCH_END 5
+#define VX_LED       17  // write only; value: bit 0 num lock, 1 caps lock, 2 scroll lock
 
 // /dev/hotplug: every read returns the current counters; poll() reports POLLIN when one changed since the last read.
 // the last two: how many are switched on right now
@@ -570,6 +575,38 @@ struct vx_fbinfo {
 #define VXFB_SETMODE 0x5602  // u32[2]: width, height
 #define VXFB_MODES   0x5603  // u32[64][2], zero terminated; returns count
 #define VXFB_FLUSH   0x5604  // u32[4]: x, y, width, height that was drawn; only when needs_flush is set
+
+// /dev/acpi, for the service that runs the firmware's own code (user/base/vacpi.c). read() waits for the interrupt of
+// the firmware and returns how often it came (u32); from then on it stays off until the next read() or poll().
+#define VXACPI_TABLE  0x5901  // struct vx_acpi_table *: copies a table -> its length, -ENOENT behind the last one
+#define VXACPI_ACCESS 0x5902  // struct vx_acpi_access *
+#define VXACPI_PAD 0x5903  // struct vx_i2c_hid *: a touchpad, touch screen or keyboard that the kernel shall look after
+struct vx_acpi_table {
+    u32 index, size;  // 0: the DSDT; size of the buffer
+    u64 data;
+};
+
+struct vx_acpi_access {
+    u32 space;  // 0 memory that no program uses, 1 ports, 2 PCI configuration: bus << 20 | device << 15 | function <<
+                // 12
+    u32 bytes;
+    u32 what;  // 0 read, 1 write, 2 write only if `expect` is there; `value` returns what was there
+    u32 expect;
+    u64 addr, value;
+};
+
+struct vx_i2c_hid {
+    char name[40];
+    u64 regs;             // the I2C controller
+    s32 irq, irq_flags;   // its interrupt, -1: none; flags: 1 level, 2 active low
+    u32 clock;            // that it counts with, in Hz; 0: unknown
+    u16 high, low, hold;  // timing for 400 kHz from the firmware; 0: unknown
+    u16 address, descriptor;
+    u16 pin;               // of the controller at `pins` that tells of news
+    u64 pins;              // 0: no such controller, or one of an unknown kind
+    s32 news, news_flags;  // interrupt of the device itself or of the pin controller, -1: none
+    u32 pad;
+};
 
 struct vx_procinfo {  // one record per process from SYS_vx_proclist
     s32 pid, ppid, threads, state;

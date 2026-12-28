@@ -130,6 +130,7 @@ static void begin(const char *user) {  // from here on everything belongs to the
     shell_layout();
     sound_play("startup");
     if (P.welcome && (!D.test || getenv("AURA_WELCOME"))) launch_cmd("welcome");
+    if (P.guard && !D.test) launch_cmd("antivirus --guard");
     char *t = read_file(config_path("autostart"), NULL), *sv = NULL;
     for (char *l = t ? strtok_r(t, "\n", &sv) : NULL; l; l = strtok_r(NULL, "\n", &sv))
         if (*l && *l != '#') launch_cmd(l);
@@ -258,6 +259,37 @@ static void form(struct ui *u, float cx, float y, float w, bool big) {  // pictu
     if (mode == M_LOGIN && nusers > 1) { faces(u, cx - dx, y + 34); }
 }
 
+static bool pill(struct ui *u, struct rect r, const char *t, int id) {
+    int h = ui_hit(u, id, r);
+    round_fill(u->c, r, r.h / 2, h & H_HOVER ? 0x60FFFFFF : 0x34FFFFFF);
+    text_in(u->c, r, A_CENTER, F_MED, 14, t, RGB(0xFFFFFF));
+    return h & H_CLICK;
+}
+
+static void ring_note(struct ui *u) {  // an alarm can be stopped without the password
+    struct window *w = NULL;
+    for (int i = 0; i < D.nwin; i++)
+        if (D.win[i]->flags & W_RINGS && D.win[i]->cl && D.win[i]->shown) w = D.win[i];
+    if (!w) return;
+    bool later = w->flags & W_LATER;
+    struct rect r = center(R(0, 14, u->w, 56), MIN(u->w - 20, later ? 460 : 370), 56), b;
+    round_fill(u->c, r, 28, 0xB0101218);
+    b = cut_left(&r, 56);
+    b.x += sinf((float)u->t * 18) * 2.5f * (fmod(u->t, 2.8) < 1.6);
+    icon(u->c, "bell", center(b, 24, 24), RGB(0xFFFFFF));
+    cut_right(&r, 10);
+    b = cut_right(&r, 80);
+    if (pill(u, center(b, 80, 36), "Stop", 96) || u->key == KEY_ESC) win_ask_close(w);
+    if (later) {
+        cut_right(&r, 6);
+        b = cut_right(&r, 80);
+        if (pill(u, center(b, 80, 36), "Later", 97)) win_key(w, 38, 'l');
+    }
+    cut_right(&r, 8);
+    text_in(u->c, r, A_LEFT, F_MED, 15, w->title, RGB(0xFFFFFF));
+    ui_wake(u, 0.03);
+}
+
 static void splash(struct ui *u) {
     float t = u->t - splash_t, end = 1.15f;
     splash_draw(u->c, u->w, u->h, P.splash, t, end);
@@ -271,7 +303,7 @@ static void splash(struct ui *u) {
     }
 }
 
-static void power(int off) {
+static void power_row(int off) {
     char m[160];
     if (mode != M_UNLOCK) vsys(m, sizeof(m), off ? "poweroff" : "reboot", NULL);
     else if (!D.test)
@@ -335,6 +367,7 @@ static void frame(struct ui *u, void *d) {
         white_text(u->c, R(0, H * 0.45f, W, 30), A_CENTER, F_MED, 20, day_str());
         form(u, W / 2, H * 0.56f, 280, false);
     }
+    if (mode == M_LOCK) ring_note(u);
     struct rect p = R(W - 58, H - 58, 40, 40);
     int h = ui_hit(u, 95, p);
     disc(u->c, p.x + 20, p.y + 20, 20, h & H_HOVER ? 0x50FFFFFF : 0x28FFFFFF);
@@ -343,7 +376,7 @@ static void frame(struct ui *u, void *d) {
         if (menu(u, "pw", "") < 0) menu_open(u, "pw");
     }
     int k = menu(u, "pw", "restart:Restart|power:Power off");
-    if (k >= 0) power(k);
+    if (k >= 0) power_row(k);
     if (mode == M_UNLOCK) white_text(u->c, R(24, H - 52, W - 120, 24), A_LEFT, F_REG, 13, disk_name);
     if (u->key == KEY_ESC) {
         explicit_bzero(pw, sizeof(pw));
@@ -351,6 +384,10 @@ static void frame(struct ui *u, void *d) {
     }
     time_t t = time(NULL);
     ui_wake(u, 60 - t % 60 + 0.05);
+}
+
+void greet_touch(void) {
+    if (g) surf_touch(g);
 }
 
 static void open_it(int m) {

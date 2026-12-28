@@ -11,7 +11,7 @@
     X(gzip) X(tar) X(zip) X(unzip) X(sum) X(crc32) \
     X(ps) X(top) X(kill) X(free) X(uptime) X(uname) X(hostname) X(id) X(lspci) X(lsblk) X(dmesg) X(mount) X(power) \
     X(passwd) X(vfetch) X(date) X(cal) X(sleep) X(time) X(timeout) X(watch) X(nice) X(nohup) X(env) X(which) X(clear) \
-    X(tty) X(stty) X(chroot) X(nproc) X(factor) X(calc) X(expr) X(ip) X(ss) X(ping) X(nslookup) X(wget) X(nc) X(vsys)
+    X(tty) X(stty) X(chroot) X(nproc) X(factor) X(calc) X(expr) X(ip) X(ss) X(ping) X(nslookup) X(wget) X(nc) X(vsys) X(man)
 // clang-format on
 #define D(n) int n##_main(int, char **);
 ALL(D)
@@ -84,6 +84,7 @@ const struct command commands[] = {
     C("lsblk", lsblk_main, "", "List disks and partitions"),
     C("lspci", lspci_main, "[-n]", "List the devices in this computer and their drivers"),
     C("lsusb", lspci_main, "", "List USB devices"),
+    C("man", man_main, "[-k] NAME...", "Explain a command, here in the terminal"),
     C("md5sum", sum_main, "[-c] [FILE...]", "Print or check MD5 checksums"),
     C("mkdir", mkdir_main, "[-pv] [-m MODE] DIRECTORY...", "Create directories"),
     C("mkfifo", mkfifo_main, "[-m MODE] NAME...", "Create named pipes"),
@@ -155,7 +156,7 @@ const struct command commands[] = {
     C("umount", mount_main, "DIRECTORY...", "Detach a file system"),
     C("uname", uname_main, "[-asnrvm]", "Show the name of the system"),
     C("unexpand", expand_main, "[-t N] [FILE...]", "Turn spaces into tabs"),
-    C("uniq", uniq_main, "[-cdui] [-f N] [-s N] [INPUT [OUTPUT]]", "Drop repeated lines"),
+    C("uniq", uniq_main, "[-cdDui] [-f N] [-s N] [-w N] [INPUT [OUTPUT]]", "Drop repeated lines"),
     C("unlink", link_main, "FILE", "Remove one file"),
     C("unzip", unzip_main, "[-loqnp] [-d DIR] ARCHIVE [FILE...]", "Unpack zip archives"),
     C("uptime", uptime_main, "", "Show how long the system has been running"),

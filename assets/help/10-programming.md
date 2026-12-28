@@ -5,7 +5,20 @@
 
 Open [Forge](run:editor), choose a language under “New program”, and press **F5**. The output appears below the text. Mistakes are marked at their lines.
 
-Forge colours more than 50 languages. A folder opens as a project (Ctrl + Shift + O), Ctrl + P jumps to a file, Ctrl + Shift + F searches in all files, and Ctrl + Shift + P lists every command.
+Forge colours more than 50 languages. A folder opens as a project with Ctrl + Shift + O.
+
+## The window of Forge
+
+- **Menus** at the top hold every command. The field in the middle finds files (Ctrl + P), commands (Ctrl + Shift + P) and functions (Ctrl + T).
+- **The bar at the left edge** switches the side bar: your files, the search in all files (Ctrl + Shift + F), the outline of the file (Ctrl + Shift + T), and how the program runs. Click the active one again to hide the side bar.
+- **The outline** lists the functions, classes and headings of the file, and every comment marked TODO or FIXME.
+- **Run** has the full or light version of the language, the arguments of the program, and the targets of your Makefile, one click each.
+- **The panel below** shows the problems, the output and a terminal. F8 jumps from one problem to the next.
+- **Two files side by side:** Ctrl + \\, or “Open beside the current file” in the menu of a file.
+- **The small map** at the right edge shows the whole file. Click or drag in it to move through the text.
+- **The line above the text** says in which folder, class and function you are.
+
+Everything can be switched off in the menu View.
 
 ## Full and light
 

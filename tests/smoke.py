@@ -15,7 +15,8 @@ from PIL import Image
 R = pathlib.Path(__file__).resolve().parent.parent
 ISO = os.environ.get("ISO", str(R / "build/vectra-small.iso"))
 APPS = """files browser terminal editor writer sheets slides notes monitor disks installer calculator screenshot recorder images video music
-camera paint clock calendar archiver languages g2048 mines snake help welcome""".split()
+camera paint clock calendar archiver languages g2048 mines snake help welcome office viewer converter imgstudio vidstudio maps wellbeing
+ambience soundrec guide gamestudio dbstudio passwords dictionary assistant cleaner antivirus notepad""".split()
 PAGES = """wallpaper themes look icons panel widgets sound splash terminal display network input time apps users security storage languages
 about""".split()
 GUEST = r"""

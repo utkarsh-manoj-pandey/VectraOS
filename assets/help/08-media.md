@@ -6,8 +6,9 @@
 - [Screenshot](run:screenshot): the whole screen, a window or a part, with arrows, boxes and blurring. Print works everywhere.
 - [Screen Recorder](run:recorder): records the screen with the sound of the computer, the microphone, or both.
 - [Camera](run:camera): photos and films with a webcam.
-- [Music](run:music): plays mp3, flac and wav from your folder Music, with playlists.
-- [Video Player](run:video): plays avi with MJPEG pictures and MPEG-1 (mpg).
+- [Music](run:music): plays the songs from your folder Music, with playlists.
+- [Video Player](run:video): plays films, also with subtitles from an .srt file.
+- [Vectra Video Studio](run:vidstudio): cuts films, joins them and adds titles, music and effects.
 
 ## Camera
 
@@ -15,13 +16,9 @@ The space bar takes the photo, or starts and stops the film. Photos go to the fo
 
 While a program uses the camera or the microphone, a green symbol at the top of the screen says so.
 
-## Other video formats
+## Kinds of films and songs
 
-H.264, HEVC, VP9 and AV1 (mp4, mkv, webm) are not supported. On another computer you can convert a film like this:
-
-```
-ffmpeg -i film.mp4 -c:v mjpeg -q:v 4 -c:a pcm_s16le film.avi
-```
+The player and Music know mp4, mkv, webm, mov, avi, mpg, wmv, flv, m4a, ogg, opus, mp3, flac, wav and more. AV1 is the one common kind that is missing: another computer can convert such a film with `ffmpeg -i film.mkv -c:v libx264 film.mp4`. To cut films and to change their size or kind, use [Vectra Video Studio](run:vidstudio).
 
 ## Sound
 

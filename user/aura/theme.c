@@ -42,6 +42,27 @@ const struct global_theme global_themes[] = {
     { "Deep Space", "Far away from everything", 1, "5AA9FF", "planet", ST_GLASS, "Line", 0, 0, "Aura Light", 0, "Glass",
         12, 1 },
     { "Retro", "The nineties called", 0, "0B4DA2", "teal", ST_CLASSIC, "Flat", 5, 0, "Classic", 1, "Retro", 0, 0 },
+    { "Evening Sea", "The sun goes down over the water", 1, "FF8A5B", "sea", ST_GLASS, "Aura", 0, 0, "Aura", 2,
+        "Marimba", 12, 1 },
+    { "Moonlight", "A quiet night at the coast", 1, "8DB4FF", "moonsea", ST_SMOOTH, "Line", 1, 1, "Aura Light", 0,
+        "Soft", 14, 1 },
+    { "City Night", "Light in a thousand windows", 1, "FFC04D", "city", ST_GLASS, "Circle", 0, 0, "Accent", 2, "Glass",
+        10, 1 },
+    { "Above the Clouds", "Sun, sky and nothing else", 0, "3B82E0", "clouds", ST_GLASS, "Circle", 1, 1, "Aura", 0,
+        "Glass", 16, 1 },
+    { "Marble", "White stone, veins of gold", 0, "A87B24", "marble", ST_SMOOTH, "Paper", 3, 0, "Classic", 1, "Soft", 6,
+        1 },
+    { "Ink and Gold", "Dark, calm and precious", 1, "E2B557", "ink", ST_OUTLINE, "Line", 3, 0, "Accent", 1, "Soft", 6,
+        1 },
+    { "Rangoli", "Colours of a feast day", 0, "D81E5B", "rangoli", ST_SMOOTH, "Pastel", 1, 0, "Accent", 0, "Marimba",
+        14, 1 },
+    { "Festival", "Fireworks over the roofs", 1, "FFB52E", "festival", ST_GLASS, "Aura", 0, 0, "Neon", 2, "Marimba", 12,
+        1 },
+    { "Paper Cut", "Layer behind layer", 1, "4FD1B5", "papercut", ST_FLAT, "Flat", 0, 0, "Round", 1, "Soft", 10, 0 },
+    { "Milky Way", "Far from the lights of the city", 1, "A78BFA", "milkyway", ST_GLASS, "Line", 0, 0, "Aura Light", 3,
+        "Glass", 12, 1 },
+    { "Green Hills", "A walk in the morning", 0, "2F9E44", "hills", ST_SMOOTH, "Aura", 0, 0, "Aura", 1, "Aura", 10, 1 },
+    { "Cubes", "Bright, clear and in order", 0, "5B3FE0", "cubes", ST_FLAT, "Flat", 2, 0, "Round", 4, "Aura", 8, 0 },
     { "High Contrast", "Easy to read for everyone", 1, "FFD400", "black", ST_OUTLINE, "Line", 2, 0, "Aura Light", 1,
         "Aura", 4, 0 },
 };
@@ -120,11 +141,15 @@ void set_dark(bool on) {
         snprintf(P.term_theme, sizeof(P.term_theme), "%s", on ? "Aura" : "Paper");
 }
 
-void prefs_save(void) {
+void prefs_write(void) {
     char b[8192];
     int n = sprintf(b, "# VectraOS desktop settings, written by the Settings app\n");
     n += prefs_text(b + n, sizeof(b) - n);
     write_file(conf_file(), b, n);
+}
+
+void prefs_save(void) {
+    prefs_write();
     theme_update();
     if (prefs_saved) prefs_saved();
 }
@@ -219,10 +244,14 @@ const struct app apps[] = {
     { "editor", "Forge", "Code editor", "Development",
         "c h cc cpp hpp cxx rs go py java js mjs ts jsx tsx rb php pl lua sh bash zsh css json xml yaml yml toml sql kt swift cs r mk cmake asm s conf ini cfg log",
         0 },
-    { "writer", "Writer", "Documents and letters", "Office", "docx odt rtf", 0 },
-    { "sheets", "Sheets", "Spreadsheets and charts", "Office", "xlsx ods csv tsv", 0 },
-    { "slides", "Slides", "Presentations", "Office", "pptx", 0 },
-    { "notes", "Notes", "Quick notes", "Office", "txt md", 0 },
+    { "office", "Vectra Office", "New documents, templates, and what was open last", "Office", "", 0 },
+    { "writer", "Vectra Office Writer", "Documents and letters", "Office", "docx odt rtf doc docm dotx dot ott", 0 },
+    { "sheets", "Vectra Office Sheets", "Spreadsheets and charts", "Office", "xlsx ods csv tsv xls xlsm xltx ots", 0 },
+    { "slides", "Vectra Office Slides", "Presentations", "Office", "pptx odp ppt pps ppsx potx pptm otp", 0 },
+    { "viewer", "Vectra Documents", "Read, mark and edit PDF files and documents", "Office", "pdf epub", 0 },
+    { "converter", "Vectra Converter", "Turns every kind of document into another", "Office", "", 0 },
+    { "notes", "Notes", "Quick notes", "Office", "", 0 },
+    { "notepad", "Vectra Notepad", "Plain text files", "Utilities", "txt md log", 0 },
     { "settings", "Settings", "Make VectraOS yours", "System", "", 0 },
     { "monitor", "System Monitor", "Processes, memory, network", "System", "", 0 },
     { "disks", "Disks", "Drives, partitions, encryption", "System", "img iso", 0 },
@@ -230,18 +259,35 @@ const struct app apps[] = {
     { "calculator", "Calculator", "Standard, scientific, programmer, graphs", "Utilities", "", 0 },
     { "screenshot", "Screenshot", "Take pictures of the screen", "Utilities", "", 0 },
     { "recorder", "Screen Recorder", "Record videos of the screen", "Media", "", 0 },
-    { "images", "Image Viewer", "Look at and edit pictures", "Media", "png jpg jpeg gif bmp tga ppm", 0 },
-    { "video", "Video Player", "Play videos", "Media", "avi mpg mpeg m1v", 0 },
-    { "music", "Music", "Play music", "Media", "mp3 flac wav", 0 },
+    { "soundrec", "Vectra Sound Recorder", "Record with the microphone", "Media", "", 0 },
+    { "images", "Image Viewer", "Look at and edit pictures", "Media",
+        "png jpg jpeg jfif gif bmp webp tif tiff ico cur svg psd tga ppm pgm qoi wmf emf", 0 },
+    { "video", "Video Player", "Play videos", "Media",
+        "mp4 m4v mov mkv webm avi mpg mpeg m1v m2v wmv asf flv ts mts m2ts 3gp ogv", 0 },
+    { "music", "Music", "Play music", "Media", "mp3 flac wav m4a aac ogg oga opus wma", 0 },
     { "camera", "Camera", "Take pictures with a webcam", "Media", "", 0 },
     { "paint", "Paint", "Draw and sketch", "Media", "", 0 },
-    { "clock", "Clock", "World clock, timer, stopwatch, alarms", "Utilities", "", 0 },
-    { "calendar", "Calendar", "Dates and events", "Office", "ics", 0 },
+    { "imgstudio", "Vectra Image Studio", "Edit, improve, resize and convert pictures", "Media", "", 0 },
+    { "vidstudio", "Vectra Video Studio", "Cut, join, improve and convert videos", "Media", "", 0 },
+    { "clock", "Clock and Alarms", "Alarms, timer, stopwatch, world clock", "Productivity", "", 0 },
+    { "calendar", "Calendar", "Dates and events", "Productivity", "ics", 0 },
+    { "wellbeing", "Vectra Wellbeing", "Journal, planner, habits, water, breathing, memory games", "Productivity", "",
+        0 },
+    { "ambience", "Vectra Ambience", "Rain, wind and other sounds to work or sleep with", "Productivity", "", 0 },
+    { "dictionary", "Vectra Dictionary", "What English words mean, without the internet", "Productivity", "", 0 },
+    { "passwords", "Vectra Passwords", "Keeps your passwords in an encrypted safe", "Productivity", "", 0 },
     { "archiver", "Archives", "Open and create zip and tar files", "Utilities", "zip tar gz tgz", 0 },
     { "languages", "Languages", "Programming languages on this computer", "Development", "", 0 },
+    { "dbstudio", "Vectra DB Studio", "Databases and the SQL language", "Development", "db sqlite sqlite3", 0 },
+    { "gamestudio", "Vectra Game Studio", "All games in one place", "Games", "", 0 },
+    { "maps", "Vectra Maps", "Maps, places and routes from OpenStreetMap", "Internet", "gpx", 0 },
     { "g2048", "2048", "Join the numbers", "Games", "", 0 },
     { "mines", "Mines", "Find them all", "Games", "", 0 },
     { "snake", "Snake", "Eat, grow, survive", "Games", "", 0 },
+    { "antivirus", "Vectra Antivirus", "Looks for harmful files", "System", "", 0 },
+    { "cleaner", "Vectra Cleaner", "Frees memory and storage", "System", "", 0 },
+    { "assistant", "Vectra OS Assistant", "Ask how something works, or let it be done", "System", "", 0 },
+    { "guide", "Vectra System Guide", "Every command of the terminal, explained", "System", "", 0 },
     { "help", "Help", "How to use VectraOS", "System", "", 0 },
     { "welcome", "Welcome", "First steps", "System", "", 0 },
 };
@@ -267,6 +313,9 @@ long alarm_time(const char *l, long after) {
     if (*l == 't' || *l == 's') return sscanf(l + 1, "%ld", &at) == 1 ? at : 0;
     if (*l != 'a' || sscanf(l + 1, "%d %d %d %d", &h, &m, &days, &on) != 4 || !on || h < 0 || h > 23 || m < 0 || m > 59)
         return 0;
+    const char *o = strchr(l, '\t');  // Clock writes more behind the label: the 4th number, "not before"
+    long skip = 0;
+    if (o && sscanf(o + 1, "%*d %*d %*d %ld", &skip) == 1) after = MAX(after, skip);
     for (int d = 0; d < 9; d++) {
         time_t a = after;
         struct tm t = *localtime(&a);
@@ -277,6 +326,34 @@ long alarm_time(const char *l, long after) {
         t.tm_isdst = -1;
         time_t k = mktime(&t);
         if (k > after && (!days || days >> t.tm_wday & 1)) return k;
+    }
+    return 0;
+}
+
+long nudge_time(const char *l, long after) {
+    int every, from, to, days, y;
+    long begin;
+    if (*l == '@') return atol(l + 1) > after ? atol(l + 1) : 0;
+    if (sscanf(l, "%d %d %d %d %ld", &every, &from, &to, &days, &begin) != 5 || from < 0 || to > 1439 || from > to ||
+        every < 0)
+        return 0;
+    after = MAX(after, begin - 1);
+    for (int d = 0; d < 9; d++) {
+        time_t a = after;
+        struct tm t = *localtime(&a);
+        t.tm_mday += d;
+        t.tm_hour = t.tm_min = t.tm_sec = 0;
+        t.tm_isdst = -1;
+        if (mktime(&t) < 0 || !(days >> t.tm_wday & 1)) continue;
+        y = t.tm_yday;
+        for (int m = from; m <= to; m += MAX(every, 1)) {
+            struct tm k = t;
+            k.tm_min = m;
+            k.tm_isdst = -1;
+            time_t at = mktime(&k);
+            if (at > after && k.tm_yday == y) return at;
+            if (!every) break;
+        }
     }
     return 0;
 }

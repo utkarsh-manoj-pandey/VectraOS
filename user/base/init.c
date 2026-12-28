@@ -128,7 +128,7 @@ ok:
 
 static void setup_tree(int live) {
     static const char *const dirs[] = { "/etc", "/home", "/root", "/var", "/var/log", "/var/lib", "/mnt", "/packs",
-        "/packs/lang", "/run/media", "/run/user", "/etc/ssl", "/etc/ssl/certs" };
+        "/packs/lang", "/packs/extra", "/run/media", "/run/user", "/etc/ssl", "/etc/ssl/certs" };
     umask(022);
     for (int i = 0; i < LEN(dirs); i++) mkdir(dirs[i], 0755);
     chmod("/root", 0700);
@@ -256,6 +256,7 @@ int main(void) {
     setup_tree(live);
     close(open(live ? "/run/live" : "/run/installed", O_CREAT | O_WRONLY, 0644));
     add("vsysd", "/system/bin/vsysd", NULL);
+    if (!opt("noacpi", v, sizeof(v))) add("vacpi", "/system/bin/vacpi", NULL);
     if (opt("shell", v, sizeof(v))) rescue = 1;
     else add("aura", "/system/bin/aura", NULL);
     if (rescue || opt("console", v, sizeof(v))) add("shell", "/system/bin/login-shell", NULL);
@@ -266,6 +267,10 @@ int main(void) {
         for (int i = 0; p > 0 && i < nsvc; i++) {
             struct service *s = &services[i];
             if (s->pid != p) continue;
+            if (WIFEXITED(st) && !WEXITSTATUS(st) && !strcmp(s->name, "vacpi")) {  // nothing to look after here
+                s->pid = 0;
+                break;
+            }
             if (WIFSIGNALED(st)) printf("init: %s was killed by signal %d\n", s->name, WTERMSIG(st));
             if (up() - s->started > 10) s->fails = 0;
             if (++s->fails > 5) {  // a crash loop: leave the user with a shell instead of a flickering screen

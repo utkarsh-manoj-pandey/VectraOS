@@ -8,7 +8,9 @@
 #define APPS(X) X(files) X(browser) X(terminal) X(editor) X(writer) X(sheets) X(slides) X(notes) X(settings) \
     X(monitor) X(disks) X(installer) X(calculator) X(screenshot) X(recorder) X(images) X(video) X(music) X(camera) \
     X(paint) X(clock) X(calendar) X(archiver) X(languages) X(g2048) X(mines) X(snake) X(help) X(welcome) X(open) \
-    X(gallery)
+    X(gallery) X(notepad) X(viewer) X(converter) X(imgstudio) X(vidstudio) X(maps) X(wellbeing) X(ambience) X(soundrec) \
+    X(guide) X(gamestudio) X(dbstudio) X(passwords) X(dictionary) X(assistant) X(cleaner) X(antivirus) X(office) \
+    X(sqlite3)
 // clang-format on
 #define X(n) __attribute__((weak)) int app_##n(int argc, char **argv);
 APPS(X)
@@ -16,6 +18,7 @@ APPS(X)
 
 // common.c
 const char *base_name(const char *path);
+const char *share(const char *name);                      // a file that belongs to the system: /system/share/NAME
 const char *shell_quote(const char *s);                   // for a command line, static buffer
 char *run_capture(const char *const *argv, int *status);  // output of a program, malloc'ed
 
@@ -33,7 +36,8 @@ struct task {
 
 // fn runs in a thread, done in the window's thread
 void task_start(struct task *t, void (*fn)(struct task *), void (*done)(struct task *), void *arg);
-void task_wake(struct task *t);  // from fn: draw the window again
+void task_wake(struct task *t);    // from fn: draw the window again
+void task_finish(struct task *t);  // waits until it is over and done() was called; set t->stop before
 // at the cursor of the text field with the focus
 void textbox_insert(struct ui *u, char *buf, int size, const char *s);
 int copy_file(const char *from, const char *to, struct task *t);  // files, folders and links; 0 or -1
@@ -56,6 +60,12 @@ bool audio_get(struct vx_master *m);  // false without a sound device
 void audio_set(const struct vx_master *m);
 const char *first_line(const char *path);  // of a small file, static buffer, "" when missing
 bool is_live(void);                        // started from the ISO, nothing is kept
+// For apps that work on without a window: true for the first one of this user. Later ones hand their WORDS to FN of the
+// first, false
+bool app_alone(const char *name, const char *words, void (*fn)(char *words));
+
+// office.c: a question with three answers; 0 open, 1 yes, 2 cancel, 3 the other way
+int ask3(struct ui *u, const char *title, const char *text, const char *yes, const char *other);
 
 // pix.c
 struct image;

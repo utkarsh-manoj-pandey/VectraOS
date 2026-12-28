@@ -137,12 +137,15 @@ struct canvas {
     float s, ox, oy;
     struct box clip;
     struct sink *sink;
+    struct rec *rec;  // of a window: only written down, painted later
 };
 
 // premultiplied ARGB
 struct image {
     int w, h;
     u32 *px;
+    const u8 *src;  // the picture file it was read from, when somebody keeps that: PDF files take it as it is
+    size_t srcn;
 };
 
 // A canvas with a sink has no pixels: shapes, text and pictures go to the sink instead, in canvas pixels. PDF files are
@@ -156,6 +159,10 @@ struct sink {
     void (*glyph)(
         struct sink *k, struct canvas *c, int font, float size, float x, float base, int glyph, u32 cp, color col);
     void (*picture)(struct sink *k, struct canvas *c, const struct image *m, struct rect r, float alpha);
+    // Files only: a picture in any position, which may still be packed (px NULL, src set). q: where its left upper,
+    // right upper and left lower corner go; seen: the four corners of the part that is shown, or NULL.
+    void (*placed)(
+        struct sink *k, struct canvas *c, const struct image *m, const float *q, const float *seen, float alpha);
 };
 
 // A turned or mirrored view of a canvas: whatever is drawn on the result lands turned on the original, on the screen
@@ -197,7 +204,10 @@ void p_fill_eo(color col);  // even-odd rule
 void p_fill_grad(color a, color b, float x0, float y0, float x1, float y1);
 void p_fill_grad_eo(color a, color b, float x0, float y0, float x1, float y1);
 void p_stroke(float width, color col);
-void p_dash(float on, float off);  // turns the path into dashes, before p_stroke()
+void p_dash(float on, float off);      // turns the path into dashes, before p_stroke()
+void p_dashes(const float *v, int n);  // on, off, on, off, …
+// until p_record(NULL, NULL) the paths of this thread go to fn instead: M L C Z, curves stay curves
+void p_record(void (*fn)(void *arg, char op, const float *xy), void *arg);
 // adds the outline of a letter; font as given to a sink
 void p_glyph(int font, int glyph, float size, float x, float base);
 void squircle(struct canvas *c, struct rect r, float n, color a, color b);  // superellipse with a diagonal gradient
@@ -205,6 +215,29 @@ struct image *image_new(int w, int h);
 struct image *image_load(const char *path);  // PNG, JPEG, BMP, GIF, TGA, PPM; NULL on failure
 // the right way up, when a camera has written down how it was held
 struct image *image_decode(const void *data, size_t n);
+// the same, but never larger than w x h: large photos are made smaller while they are read and take no more memory
+struct image *image_decode_fit(const void *data, size_t n, int w, int h);
+struct image *image_load_fit(const char *path, int w, int h);
+// with at most so many pixels; w, h (or NULL): how large it really is
+struct image *image_decode_most(const void *data, size_t n, float most, int *w, int *h);
+const void *file_map(const char *path, size_t *n);  // for reading; NULL on failure
+void file_unmap(const void *p, size_t n);
+bool image_size(const void *data, size_t n, int *w, int *h);  // without reading it; as it will be shown
+// for kinds of pictures that only some programs can read: how large it is and, when m is there, the picture
+extern bool (*image_more)(const void *data, size_t n, int *w, int *h, struct image **m);
+// JPEG and PNG row by row. small: a JPEG picture may come out at 1/small of its size (1, 2, 4, 8). NULL: read it as a
+// whole
+struct pixin *pixin_open(const void *data, size_t n, int small);
+bool pixin_row(struct pixin *p, u32 *row);
+int pixin_w(const struct pixin *p);
+int pixin_h(const struct pixin *p);
+int pixin_turn(const struct pixin *p);   // for image_turn()
+int pixin_parts(const struct pixin *p);  // of a JPEG file: how many numbers make one pixel (1, 3, 4)
+bool pixin_raw(
+    struct pixin *p, u8 *row, int plain);  // these numbers; plain: what PDF files say about mixed colours, -1
+void pixin_close(struct pixin *p);
+struct image *image_rows(int sw, int sh, int w, int h, bool (*next)(void *, u32 *), void *arg);  // from rows, scaled
+int exif_turn(const void *data, size_t n);
 // all pictures of an animated GIF and how long each one is shown; the number
 int image_decode_all(const void *data, size_t n, struct image ***m, int **ms);
 // numbers as in photos: 2 mirrored, 3 upside down, 4 flipped, 6 a quarter to the right, 8 to the left
@@ -216,6 +249,13 @@ void image_free(struct image *m);
 void image_blur(struct image *m, int radius);
 struct canvas image_canvas(struct image *m, float scale);
 void draw_image(struct canvas *c, const struct image *m, struct rect r, float rad, float a);  // scaled into r
+// What a window shows is written down first; then only the strips that have changed are painted. Shapes, text and
+// pictures know that by themselves. A painter of your own that puts pixels into a canvas is called this way: FN with a
+// copy of ARG, for every strip that R touches (on other canvases once, right now). NEWS is a number that changes
+// together with whatever ARG points to.
+void draw_call(struct canvas *c, struct rect r, void (*fn)(struct canvas *c, const void *arg), const void *arg,
+    size_t n, u64 news);
+u64 hash_bytes(const void *p, size_t n, u64 seed);
 // device pixels, premultiplied "over"
 void blit(struct canvas *c, const u32 *px, int w, int h, int stride, int dx, int dy, int a);
 void span_over(u32 *d, const u32 *s, int n, int a);
@@ -245,7 +285,18 @@ enum {
     F_SERIFBOLD,
     F_SERIFITALIC,
     F_SERIFBOLDITALIC,
-    NFONTS
+    F_OTHER,  // signs and scripts that the others do not have; from the extra pack
+    // For documents, as wide as the fonts of other office programs and without kerning, as they are printed there: each
+    // regular, bold, italic, bold italic. All but F_TIMES from the extra pack.
+    F_ARIAL,
+    F_TIMES = F_ARIAL + 4,
+    F_COURIER = F_TIMES + 4,
+    F_CALIBRI = F_COURIER + 4,
+    F_CAMBRIA = F_CALIBRI + 4,
+    F_GEORGIA = F_CAMBRIA + 4,
+    F_COMIC = F_GEORGIA + 4,
+    F_VERDANA = F_COMIC + 4,
+    NFONTS = F_VERDANA + 4
 };
 
 enum { A_LEFT = 0, A_CENTER = 1, A_RIGHT = 2 };
@@ -261,6 +312,7 @@ float text_wrap(struct canvas *c, struct rect r, int align, int font, float size
 int text_fit(int font, float size, const char *s, int n, float w);  // bytes that fit into w
 int text_at(int font, float size, const char *s, float x);          // byte position closest to x
 float line_h(int font, float size);
+bool font_there(int font);             // the face is there itself, not another one in its place
 float font_asc(int font, float size);  // from the top of a line to its baseline
 bool has_glyph(int font, u32 cp);
 const u8 *font_data(int font, size_t *n);  // the TrueType file
@@ -275,7 +327,11 @@ void file_icon(struct canvas *c, const char *path, bool dir, struct rect r);
 color code_color(const char *path, const char **abbr);
 // lines in ~/.config/aura/alarms: "a HH MM DAYS ON label" (DAYS: bit 0 Sunday to bit 6 Saturday, 0 once), "t EPOCH
 // SECONDS label" a running timer, "p LEFT SECONDS label" a paused one, "s EPOCH label" rings again
-long alarm_time(const char *line, long after);                 // when it rings next, 0 never
+long alarm_time(const char *line, long after);  // when it rings next, 0 never
+// Messages that come again and again, lines in ~/.config/aura/nudges: "EVERY FROM TO DAYS
+// BEGIN\tTITLE\tTEXT\tICON\tCOMMAND", every so many minutes (0 once) from one minute of the day to another on these
+// DAYS (bit 0 Sunday), not before the moment BEGIN; or "@MOMENT\tTITLE…" for a single one
+long nudge_time(const char *line, long after);
 void logo(struct canvas *c, struct rect r, color a, color b);  // the VectraOS logo
 
 // ---- preferences and theme (theme.c) ------------------------------------------------------------
@@ -286,15 +342,17 @@ void logo(struct canvas *c, struct rect r, color a, color b);  // the VectraOS l
     I(style, 0) S(icons, 24, "Aura") I(deco, 0) I(deco_left, 0) S(cursor, 24, "Aura") I(cursor_size, 24) \
     I(panel, 0) I(panel_side, 0) I(panel_hide, 0) I(dock_size, 48) I(dock_zoom, 1) I(glass, 1) I(anim, 1) \
     F(radius, 12) F(scale, 0) F(font_size, 13) S(sounds, 24, "Aura") I(ui_sounds, 1) I(splash, 0) \
-    I(widgets, 7) S(widget_pos, 256, "") I(login, 0) I(clock24, 1) I(clock_sec, 0) I(date_fmt, 0) I(night, 0) \
-    F(night_warm, 0.45) \
+    I(widgets, 7) S(widget_pos, 420, "") I(login, 0) I(clock24, 1) I(clock_sec, 0) I(date_fmt, 0) I(night, 0) \
+    F(night_warm, 0.45) I(bright, 100) I(lid, 0) I(parts, 1803) I(battery_text, 1) I(guard, 1) \
     S(keymap, 16, "us") S(keymaps, 64, "us") I(repeat_delay, 400) I(repeat_rate, 30) F(mouse_speed, 1) \
     I(natural_scroll, 0) I(left_handed, 0) \
+    F(touch_speed, 1) I(touch_tap, 1) I(touch_natural, 1) I(touch_typing, 1) I(touch_corner, 1) I(touch_zoom, 1) \
+    I(touch_swipe, 1) \
     I(dbl_ms, 400) I(lock_min, 10) I(blank_min, 5) I(dnd, 0) I(show_hidden, 0) I(desktop_icons, 1) \
     S(pinned, 512, "files browser terminal editor writer settings") I(workspaces, 4) I(focus_mode, 0) I(tile_gap, 8) \
     S(term_theme, 24, "Aura") I(term_glass, 1) S(micro, 8, "auto") I(welcome, 1) S(search, 24, "DuckDuckGo") \
     I(tracker_block, 1) \
-    S(mode, 16, "") S(home_page, 128, "about:start") I(hot_corner, 1) I(battery, 0)
+    S(mode, 16, "") S(home_page, 128, "about:start") I(hot_corner, 1)
 
 // clang-format on
 struct prefs {
@@ -305,6 +363,19 @@ struct prefs {
 #undef S
 #undef I
 #undef F
+};
+
+enum {  // P.parts: what the panel shows besides the clock and the network
+    PART_CLIP = 1,
+    PART_SOUND = 2,
+    PART_POWER = 8,
+    PART_METER = 16,
+    PART_NIGHT = 32,
+    PART_SHOT = 64,
+    PART_DESK = 128,
+    PART_PLAYER = 256,
+    PART_CAPS = 512,
+    PART_BELL = 1024
 };
 
 struct theme {
@@ -327,6 +398,7 @@ void prefs_load(void);                // from ~/.config/aura/settings.conf, then
 int prefs_text(char *b, size_t max);  // P as "key=value" lines
 void set_dark(bool on);               // and the colours of the terminal, unless somebody has chosen others
 void prefs_save(void);                // writes the file and tells the desktop
+void prefs_write(void);               // only writes it
 extern void (*prefs_saved)(void);     // how it is told
 void theme_update(void);
 
@@ -422,6 +494,7 @@ struct ui {
     int key;
     u32 ch;
     int mods;
+    u8 held[32], tapped[32];  // one bit for each key code, see ui_held()
     bool key_used, repeat;
     const char *dropped;  // path dropped onto the window
     u64 hot, next_hot, active, focus, focus_below, focus_top, tab_first, tab_last;
@@ -475,6 +548,7 @@ enum {
 
 #ifdef VX_HOST  // tests: a picture is written down as text, see the command "list" of AURA_SCRIPT in client.c
 extern FILE *ui_list;
+extern bool ui_tips;
 void ui_note(const char *fmt, ...);  // kind and label of the area that the next ui_hit() asks about
 #define NOTE(...)                          \
     do {                                   \
@@ -485,6 +559,8 @@ void ui_note(const char *fmt, ...);  // kind and label of the area that the next
     do {          \
     } while (0)
 #endif
+void ui_clip(struct ui *u, struct rect r);  // until ui_unclip(): drawing and clicks only inside R
+void ui_unclip(struct ui *u);
 u64 ui_id(struct ui *u, const void *p, float x, float y);  // identity of a widget: from a text and a place
 u64 ptr_id(struct ui *u, const void *p);                   // from an address (the text at that address may change)
 enum { H_HOVER = 1, H_DOWN = 2, H_CLICK = 4, H_RCLICK = 8, H_DBL = 16, H_PRESS = 32, H_FOCUS = 64 };
@@ -494,6 +570,8 @@ void ui_wake(struct ui *u, double seconds);                      // draw again a
 bool ui_accept(struct ui *u);  // Enter in a dialog, also when it was pressed in a one-line text field drawn before
 // true once when pressed: a KEY_ name, or a letter ('S', whatever the case)
 bool ui_key(struct ui *u, int mods, int key_or_char);
+// true while the key is down, or when it was pressed since the last picture: for games, after win_keys()
+bool ui_held(struct ui *u, int key);
 bool focusable(struct ui *u, u64 id, struct rect r);  // takes part in Tab navigation, true when focused
 bool text_focus(struct ui *u, u64 id);                // the same for text areas, which use the Tab key themselves
 
@@ -518,6 +596,7 @@ bool toggle(struct ui *u, struct rect r, int *v);
 bool checkbox(struct ui *u, struct rect r, const char *label, int *v);
 bool radio(struct ui *u, struct rect r, const char *label, int *v, int val);
 bool slider(struct ui *u, struct rect r, float *v, float lo, float hi);
+int wheel_steps(struct ui *u, float each);
 
 enum {
     E_PASSWORD = 1,
@@ -535,6 +614,9 @@ int textbox(struct ui *u, struct rect r, char *buf, int size, const char *hint, 
 bool dropdown(struct ui *u, struct rect r, const char *items, int *sel);  // items: "One|Two|Three"
 bool segmented(struct ui *u, struct rect r, const char *items, int *sel);
 void menu_open(struct ui *u, const void *id);  // context menu at the pointer
+void menu_open_at(struct ui *u, const void *id, float x, float y);
+// a word that opens a menu below itself; the chosen index or -1
+int menu_button(struct ui *u, struct rect r, const char *name, const char *items);
 // chosen index or -1; "copy:Copy\tCtrl+C|-|trash:!Delete" (! = disabled, * = checked)
 int menu(struct ui *u, const void *id, const char *items);
 void tooltip(struct ui *u, struct rect r, const char *s);
@@ -571,6 +653,7 @@ struct picker {
     bool open, save, dirs;
     char dir[PATH_MAX], name[256], path[PATH_MAX];
     const char *exts, *title;
+    const char *kinds;  // for saving, or NULL: "docx Word document|odt OpenDocument text"
     struct scroll sc;
     struct dent *e;
     int n, sel;
@@ -604,19 +687,34 @@ struct win {
 };
 
 // W_OVERLAY: covers the whole screen, panels too, without decoration
-enum { W_FIXED = 1, W_ALPHA = 2, W_DIALOG = 4, W_NODECO = 8, W_ONTOP = 16, W_MAXIMIZED = 32, W_OVERLAY = 64 };
+// W_RINGS: an alarm; its title and a button that closes it also stand on the lock screen, W_LATER: and one that sends L
+enum {
+    W_FIXED = 1,
+    W_ALPHA = 2,
+    W_DIALOG = 4,
+    W_NODECO = 8,
+    W_ONTOP = 16,
+    W_MAXIMIZED = 32,
+    W_OVERLAY = 64,
+    W_RINGS = 128,
+    W_LATER = 256
+};
 struct win *win_open(
     const char *title, const char *app, int w, int h, int flags, void (*frame)(struct ui *, void *), void *data);
 void win_title(struct win *w, const char *title);
 void win_close(struct win *w);
 void win_redraw(struct win *w);
 void all_dirty(void);                     // redraws every window of the app
-void win_state(struct win *w, int what);  // 1 minimise, 2 maximise or restore, 3 full screen on/off
-int app_run(void);                        // until the last window is closed
+void win_keys(struct win *w);             // tell ui_held() about the keys that are down
+void win_state(struct win *w, int what);  // 1 minimise, 2 maximise or restore, 3 full screen on/off, 5 to the front
+void win_least(struct win *w, int lw, int lh);  // it is not made smaller than this with the mouse
+int app_run(void);                              // until the last window is closed
 void app_quit(int status);
 void app_hold(bool on);                                              // the app goes on without a window
 void app_watch(int fd, void (*fn)(int fd, void *data), void *data);  // calls fn when fd is readable; fn = NULL stops
 void clipboard_set(const char *s, int n);
+void clipboard_secret(
+    const char *s, int seconds);    // forgotten after this time, and never in the list of what was copied
 const char *clipboard_get(void);    // never NULL
 #define CLIP_FILES "vectra-files "  // files on the clipboard: this, then "copy" or "cut", then one path per line
 const char *clipboard_text(void);   // the same for text fields: of copied files only their paths
@@ -632,6 +730,11 @@ int screen_windows(struct box *b, int max);  // where the windows of the other a
 void app_theme_changed(void (*fn)(void));
 extern bool headless;               // drawing to a file for tests, no desktop
 void play_sound(const char *name);  // system sound in the current sound theme
+// What the app is playing, for the panel, the media keys and the widget: 0 nothing, 1 plays, 2 paused; the volume in
+// percent, or -1; tracks: there is a next and a previous one. The answers come through media_keys().
+void media_state(int state, const char *title, const char *text, int volume, bool tracks);
+enum { MEDIA_PLAY = 1, MEDIA_NEXT, MEDIA_PREV, MEDIA_VOLUME };
+void media_keys(void (*fn)(int what, int value));
 
 // The apps: id, title, icon, category, what they open
 struct app {

@@ -13,12 +13,17 @@ repo = lambda full: T / "server" / (full + ".git")
 if a[:1] == ["--version"]: print("gh version 0 (stand-in)")
 elif a[:2] == ["auth", "status"]: sys.exit(0 if (T / "signed-in").exists() else 1)
 elif a[:2] == ["auth", "git-credential"]: pass
-elif a[:2] == ["api", "user"]: print(json.dumps({"login": "somebody", "id": 7, "name": "Some Body"}))
+elif a == ["api", "user"]: print(json.dumps({"login": "somebody", "id": 7, "name": "Some Body"}))
+elif a[:1] == ["api"] and "user/repos" in a:
+    d = json.load(sys.stdin); full = "somebody/" + d["name"]
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", repo(full)], check=True)
+    (T / "created.log").open("a").write(json.dumps([full, d["private"], d["description"]]) + "\n")
+    print(json.dumps({"full_name": full, "html_url": "https://github.com/" + full}))
+elif a[:1] == ["api"]: print("[]")
 elif a[:2] == ["repo", "view"]:
     r = repo(a[2])
-    if not r.exists(): sys.exit(1)
-    print(json.dumps({"isEmpty": not subprocess.run(["git", "--git-dir", r, "branch"], capture_output=True, text=True).stdout.strip(), "visibility": "PUBLIC"}))
-elif a[:2] == ["repo", "create"]: subprocess.run(["git", "init", "-q", "--bare", "-b", "main", repo(a[2])], check=True)
+    if not r.exists(): sys.exit(f"GraphQL: Could not resolve to a Repository with the name '{a[2]}'.")
+    print(json.dumps({"nameWithOwner": a[2], "isEmpty": not subprocess.run(["git", "--git-dir", r, "branch"], capture_output=True, text=True).stdout.strip(), "visibility": "PUBLIC"}))
 elif a[:2] == ["release", "view"]: sys.exit(0 if (T / "releases" / a[2]).exists() else 1)
 elif a[:2] == ["release", "create"]:
     d = T / "releases" / a[2]; d.mkdir(parents=True); (d / "notes").write_text(sys.stdin.read())
@@ -63,6 +68,7 @@ def main():
             "GIT_CONFIG_GLOBAL": str(t / "gitconfig"),
             "GIT_CONFIG_SYSTEM": "/dev/null",
             "HOME": str(t),
+            "GIT_CEILING_DIRECTORIES": str(t),  # or git finds the project itself when the folder is inside it
         }
 
         def push(*a):
@@ -101,6 +107,7 @@ def main():
             ["git", "--git-dir", t / "server/somebody/VectraOS.git", *a], env=env, capture_output=True, text=True
         ).stdout.strip()
 
+        created = lambda: [json.loads(l) for l in (t / "created.log").read_text().splitlines()]
         c, o = push("--dry-run", "--release", "v1.0")
         ok(
             "dry run",
@@ -120,7 +127,7 @@ def main():
             ("id_ed25519", b"x", "passwords or keys"),
             ("kernel/k.c", b"-----BEGIN OPENSSH " + b"PRIVATE KEY-----", "a private key"),
             ("tools.txt", b"ghp_" + b"a1B2" * 9, "a GitHub token"),
-            ("film.bin", bytes(21 << 20), "too large"),
+            ("film.bin", bytes(21 << 20), "exceeds the"),
         ):
             (w / name).write_bytes(data)
             c, o = push()
@@ -141,11 +148,11 @@ def main():
         )
         ok(
             "public, described",
-            ["repo", "create", "somebody/VectraOS", "--public"]
-            == [json.loads(l) for l in (t / "gh.log").read_text().splitlines() if '"create"' in l][0][:4],
+            [["somebody/VectraOS", False]] == [l[:2] for l in created()]
+            and "operating system" in created()[0][2].lower(),
         )
         c, o = push()
-        ok("nothing new", c == 0 and "nothing changed" in o and server("rev-list", "--count", "main") == "1", o)
+        ok("nothing new", c == 0 and "nothing new to commit" in o and server("rev-list", "--count", "main") == "1", o)
         (w / "kernel/a.c").write_text("int b;\n")
         (w / "kernel/new file.c").write_text("int c;\n")
         c, o = push("-m", "Second")
@@ -159,7 +166,7 @@ def main():
         c, o = push("--release", "v1.0")
         ok(
             "an ISO older than the sources",
-            c and "newer than vectra.iso" in o and "kernel/" in o and not (t / "releases").exists(),
+            c and "rebuild first" in o and not (t / "releases").exists(),
             o,
         )
         os.utime(w / "build/vectra.iso")
@@ -177,9 +184,9 @@ def main():
             and "somebody/VectraOS" in (d / "notes").read_text(),
         )
         c, o = push("--release", "v1.0")
-        ok("release twice", c and "exists already" in o, o)
+        ok("release twice", c and "already exists" in o, o)
         c, o = push("--release", "one")
-        ok("bad number", c and "needs a number" in o, o)
+        ok("bad number", c and "must look like" in o, o)
         # somebody else changed the repository
         o2 = t / "other"
         subprocess.run(["git", "clone", "-q", t / "server/somebody/VectraOS.git", o2], env=env, check=True)
@@ -208,8 +215,12 @@ def main():
         ok("foreign repository", c and "not empty" in o and server("log", "-1", "--format=%s", "main") == "Third", o)
         # questions in a terminal: no to the repository, then own answers
         shutil.rmtree(w / ".git")
-        c, o = talk(["Me", "", "Hello world", "n"], "--repo", "Second")
-        ok("no means no", c and "nothing was uploaded" in o and not (t / "server/somebody/Second.git").exists(), o)
+        c, o = talk(["Me", "", "Hello world", "y", "n"], "--repo", "Second")
+        ok(
+            "no means no",
+            c and "repository was not created" in o and not (t / "server/somebody/Second.git").exists(),
+            o,
+        )
         c, o = talk(["y"], "--repo", "Second", "--private")
         ok(
             "answers",
@@ -218,14 +229,14 @@ def main():
             and git("log", "-1", "--format=%an %ae %s") == "Me 7+somebody@users.noreply.github.com Hello world",
             o,
         )
-        ok("private", '"--private"' in (t / "gh.log").read_text())
+        ok("private", created()[-1][:2] == ["somebody/Second", True])
         (w / "README.md").write_text("# z\n")
-        c, o = talk([""])
-        ok("a proposed message", c == 0 and git("log", "-1", "--format=%s").startswith("Changes of "), o)
+        c, o = talk(["", ""])
+        ok("a proposed message", c == 0 and git("log", "-1", "--format=%s").startswith("Update ("), o)
         # the real project, complete: nothing in it may look like a secret, and nothing may be left out
         shutil.rmtree(w)
         w.mkdir()
-        leave = ("build", ".toolchain", "dist", ".git")
+        leave = ("build", ".toolchain", "dist", ".git", "__pycache__")
         for f in R.iterdir():
             if f.is_file():
                 shutil.copyfile(f, w / f.name)

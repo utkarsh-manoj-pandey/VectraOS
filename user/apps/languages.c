@@ -92,7 +92,7 @@ static const char *version(const char *name) {
 // AURA_LANGS: a list for tests, instead of the programs of this computer
 static void look(void) {
     nv = 0;
-    versions(sfmt("%s/light", getenv("AURA_SHARE") ? getenv("AURA_SHARE") : "/system/share"));
+    versions(share("light"));
     versions(test ? getenv("AURA_LANGS") : "/usr/share/vectra/packages");
 }
 

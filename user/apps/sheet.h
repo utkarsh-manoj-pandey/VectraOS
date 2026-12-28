@@ -3,7 +3,7 @@
 //   formula.c    reading and computing formulas, all functions
 //   numfmt.c     number formats ("#,##0.00", "d mmm yyyy") and what typed text means
 //   book.c       cells, rows, undo, sorting, filling, inserting
-//   sheetfmt.c   xlsx, csv, pdf
+//   sheetfmt.c   xlsx, csv, pdf; odsout.c: ods
 //   chart.c      charts
 //
 // Rows and tables are shared between the undo history and the open book: whoever changes one gets a copy first
@@ -106,14 +106,35 @@ struct xf {
 
 enum { CH_COLUMN, CH_BAR, CH_LINE, CH_AREA, CH_PIE, CH_DONUT, CH_SCATTER, NCHART };
 
+struct cref {  // cells of a table; sh < 0: none
+    int sh;
+    struct area g;
+};
+
+enum { CR_NAME, CR_VAL, CR_X };
+
+struct cser {  // one series: where its name, its values and (points only) its places on the x axis are
+    struct cref at[3];
+    char name[60];  // when it is not in a cell
+};
+
+struct cset {  // series that do not lie side by side; copies of a chart share it: own_set() before a change
+    int ref, n;
+    struct cref cat;
+    struct cser s[];
+};
+
 // ink: the text on a slide, 0: as the slide has it; own: colours of its own, own[0] = 0: the palette; data: with
-// headings; sh: its table; x, y: from the corner of the table
+// headings, set: used instead when it is there; lined: these series are lines in a chart of columns or areas;
+// sh: its table; x, y: from the corner of the table
 struct chart {
     int ref;
     u8 kind;
     bool stacked, by_row, head_row, head_col, legend, labels, smooth;
     int sh;
     struct area data;
+    struct cset *set;
+    u32 lined;
     char title[120], xt[80], yt[80];
     float x, y, w, h;
     int palette;
@@ -137,6 +158,22 @@ struct filt {
     bool blank;
     char *hide;
 };
+
+// how a table goes on paper. fit 1: as wide as the page, 2: all of it on one page; turn 1: upright, 2: on its side, 0:
+// what suits; paper: number in PAPERS; lines: with lines between the cells; mid: in the middle of the page; zoom: per
+// cent, 0: what suits; margins in points, all 0: half an inch
+struct wpage {
+    u8 fit, turn, paper;
+    bool lines, mid;
+    u16 zoom;
+    float ml, mr, mt, mb;
+};
+struct paper {
+    char name[12];
+    float w, h;
+    int no;  // in xlsx files
+};
+extern const struct paper PAPERS[5];
 
 struct ws {
     int ref;
@@ -162,6 +199,7 @@ struct ws {
     int fr, fc;
     int cr, cc, ar, ac;
     float sx, sy;
+    struct wpage pg;
 };
 
 // a name for a range or a formula
@@ -191,6 +229,7 @@ struct book {
     char **fmt;
     int nfmt;
     char font[16][48];
+    u8 ft[16];  // fnt_of() them
     int nfont;
     int lost;
 };
@@ -233,6 +272,7 @@ const struct func *func_at(int i);
 const struct func *func_find(const char *name, int n);
 bool func_new(const struct func *f);            // xlsx files write _xlfn. before its name
 bool fm_ok(const char *src, char *err, int n);  // can it be read?
+bool fm_known(const char *src);                 // and do we have all its functions?
 
 // ---- references ---------------------------------------------------------------------------------
 enum { TK_END, TK_NUM, TK_STR, TK_NAME, TK_FUNC, TK_REF, TK_OP, TK_ERR, TK_BAD };
@@ -273,15 +313,20 @@ void put_sheet(struct str *o, const char *name);  // with quotes where they are 
 int fmt_val(char *o, int size, const struct val *v, const char *code, color *col);
 int fmt_general(char *o, int size, double v, int digits);
 bool fmt_date(const char *code);         // shows a day or a time
+const char *fmt_builtin(int i);          // the numbers that Excel gives to usual formats; NULL
 double round_dec(double x, int digits);  // half away from zero, as on paper: 1.005 gives 1.01
 // what somebody has typed: number, date, share, TRUE, text; fmt: the format that goes with it or NULL
 struct val typed(const char *s, const char **fmt);
 bool num_parse(const char *s, double *d, const char **fmt);
+const char *fmt_exact(
+    const char *s);  // the format that shows this number with just the decimals it has here; NULL: the usual one
+int decimal_vote(const char *s, int n);  // what the text says: -1 the dot is the decimal sign, 1 the comma, 0 nothing
 // days since 1899-12-30; wd 0 = Sunday
 double day_num(int y, int m, int d);
 void day_split(double n, int *y, int *m, int *d, int *wd);
-extern bool month_first, comma_decimal;  // 12/24/2026; 1,500 is one and a half
-const char *num_str(double v);           // the shortest text that gives the same number again, static buffer
+extern bool month_first;        // 12/24/2026
+extern int comma_decimal;       // 1: 1,500 is one and a half; 2: and 1.500 is a thousand five hundred
+const char *num_str(double v);  // the shortest text that gives the same number again, static buffer
 
 // ---- the book -----------------------------------------------------------------------------------
 struct book *bk_new(void);  // one empty table
@@ -338,6 +383,12 @@ struct area area_used(const struct ws *w);                          // r1, c1 = 
 struct area area_clip(const struct ws *w, struct area g);           // without the empty end
 const struct area *join_at(const struct ws *w, int r, int c);       // joined cells
 void area_join(struct book *b, int sh, struct area g, bool on);
+// while a file is read, cell after cell: "centred across cells" becomes joined cells; r -1: the end
+struct across {
+    int r, c0, c1;
+    bool on;
+};
+void across_in(struct ws *w, struct across *g, int r, int c, bool on, bool text);
 // n < 0 removes
 void rows_insert(struct book *b, int sh, int at, int n);
 void cols_insert(struct book *b, int sh, int at, int n);
@@ -358,13 +409,28 @@ struct xf cond_xf(struct book *b, int sh, int r, int c, const struct val *v, str
 // ---- files and pictures -------------------------------------------------------------------------
 int book_load(struct book *b, const char *path, char *err, int n);  // xlsx, ods, csv, tsv
 char *book_bytes(struct book *b, size_t *n);                        // an xlsx file in memory
-int book_save(struct book *b, const char *path, char *err, int n);  // xlsx, csv, tsv
+int book_save(struct book *b, const char *path, char *err, int n);  // xlsx, ods, csv, tsv, pdf
 // sep 0: found out
 int csv_read(struct book *b, int sh, int r, int c, const char *s, size_t n, char sep, struct area *g);
 // shown: as the table shows it, else plain numbers
 void csv_write(struct book *b, int sh, struct area g, char sep, struct str *o, bool shown);
 int book_pdf(struct book *b, const char *path);                  // all tables, on A4 pages
 struct chart *chart_new(struct book *b, int sh, struct area g);  // guesses what the range contains
+struct chart *chart_copy(const struct chart *k);
+void chart_drop(struct chart *k);
+struct cset *cset_new(int n);
+struct cset *own_set(struct chart *k);
+void cset_drop(struct cset *s);
+struct cref *cset_ref(struct cset *s, int i);  // all its places one after the other, then NULL
+// what is drawn, for both ways: the series (free them) and the cells with the categories
+int chart_parts(struct book *b, const struct chart *k, struct cser **s, struct cref *cat);
+void chart_name(struct book *b, const struct cser *s, int i, char o[60]);
+void chart_fit(struct book *b, struct chart *k);  // a set whose cells lie side by side becomes one area
+bool ref_area(struct book *b, const char *s, int *sh,
+    struct area *g);  // "Table1!$A$1:$B$5" and nothing else; sh stays when there is no name
+bool chart_areas(struct book *b, struct chart *k, int sh, const char *list);       // "A1:A9, D1:E9"
+void chart_where(struct book *b, const struct chart *k, int here, struct str *o);  // the same in words
+void chart_colours(struct chart *k, const color *c);  // of the first 8 series, 0 = not said
 // on a coloured background
 void chart_draw_on(
     struct canvas *c, struct book *b, const struct chart *k, struct rect r, float z, color paper, color ink);
@@ -390,7 +456,7 @@ int col_at(double x);
 float text_height(struct book *b, int sh, int r);
 float text_width(struct book *b, int sh, int c);
 int cell_face(const struct book *b, const struct xf *x, float *size);  // F_*; size in points
-enum { CD_PAPER = 1 };                                                 // on paper: no lines between the cells
+enum { CD_PAPER = 1, CD_LINES = 2 };  // on paper: no lines between the cells, or with them
 // x, y: corner of the table; er, ec: the cell that is being edited, -1
 void cells_draw(
     struct canvas *c, struct book *b, int sh, struct area g, double x, double y, float z, int flags, int er, int ec);

@@ -37,7 +37,13 @@ The scripts need Python 3.12 or later with `cryptography`, `numpy` and `Pillow`,
 | `settings.py [PAGE…]`, `panel.py [STATE…]` | uses every control of Settings, and of the desktop itself, once and writes down what happens. The lists `settings.txt` and `panel.txt` say what is right; `--write` makes them anew: read the difference before you keep it |
 | `radix.py [SEED [RUNS]]` | the page tree of the kernel against a simple table, also when memory runs out |
 | `tools.py [TEXT…]` | about 1200 command lines, own tools against GNU tools; inside bubblewrap, so that a mistake cannot delete anything |
-| `shell.py` | 159 snippets, `vsh` against Bash |
+| `shell.py` | 165 snippets, `vsh` against Bash |
+| `guide.py` | every entry of the System Guide: is there an explanation for each command, and does every example do what it says |
+| `aml.py` | the interpreter for ACPI code against small programs with known results |
+| `pictures.py`, `strips.py` | the reader of pictures against Pillow, and packed windows against windows that are drawn whole |
+| `touch.py` | fingers on a touchpad: 46 recorded and invented movements |
+| `sqlite.py` | the command `sqlite3` against the original |
+| `mapserver.py PORT` | not a test: a make-believe map server for the cases of `cases/maps.py` |
 | `micro.py [WORD…]` | Micro Java, Micro C++ and Micro Rust: 113 programs in `micro/` against what the real tools printed (`--update` asks them again) |
 | `crypto.py` | the encryption code of the kernel against hashlib, OpenSSL and the test vectors of RFC 9106 |
 | `vdisk.py [SEED]` | partitions and FAT repair against sfdisk, parted, fsck.fat and mtools |

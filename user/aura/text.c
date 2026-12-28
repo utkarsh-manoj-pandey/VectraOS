@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Text: TrueType fonts through stb_truetype, with a glyph cache, quarter-pixel positions, kerning and font fallback.
-#include "aura.h"
+#include "proto.h"
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -8,11 +8,22 @@
 #include "../../third_party/stb/stb_truetype.h"
 #pragma GCC diagnostic pop
 
-static const char *const files[NFONTS] = { "Inter-Regular", "Inter-Medium", "Inter-SemiBold", "Inter-Italic",
+static const char *const files[F_ARIAL] = { "Inter-Regular", "Inter-Medium", "Inter-SemiBold", "Inter-Italic",
     "Inter-BoldItalic", "JetBrainsMono-Regular", "JetBrainsMono-Bold", "Serif-Regular", "Serif-Bold", "Serif-Italic",
-    "Serif-BoldItalic" };
-static const u8 fallback[NFONTS] = { F_REG, F_REG, F_REG, F_REG, F_BOLD, F_REG, F_MONO, F_REG, F_BOLD, F_ITALIC,
-    F_BOLDITALIC };
+    "Serif-BoldItalic", "DejaVuSans" };
+static const u8 fallback[F_ARIAL] = { F_REG, F_REG, F_REG, F_REG, F_BOLD, F_REG, F_MONO, F_REG, F_BOLD, F_ITALIC,
+    F_BOLDITALIC, F_REG };
+static const struct {
+    const char *file;
+    u8 other[4];
+} WIDE[] = { { "LiberationSans", { F_REG, F_BOLD, F_ITALIC, F_BOLDITALIC } },
+    { "Serif", { F_SERIF, F_SERIFBOLD, F_SERIFITALIC, F_SERIFBOLDITALIC } },
+    { "LiberationMono", { F_MONO, F_MONOBOLD, F_MONO, F_MONOBOLD } },
+    { "Carlito", { F_ARIAL, F_ARIAL + 1, F_ARIAL + 2, F_ARIAL + 3 } },
+    { "Caladea", { F_TIMES, F_TIMES + 1, F_TIMES + 2, F_TIMES + 3 } },
+    { "Gelasio", { F_TIMES, F_TIMES + 1, F_TIMES + 2, F_TIMES + 3 } },
+    { "ComicNeue", { F_ARIAL, F_ARIAL + 1, F_ARIAL + 2, F_ARIAL + 3 } },
+    { "DejaVuSans", { F_REG, F_BOLD, F_ITALIC, F_BOLDITALIC } } };
 enum { CMAP = 0x3000, KERN = 4096 };
 
 static struct font {
@@ -29,13 +40,21 @@ static struct font {
     } *kern;
 } fonts[NFONTS];
 
+static int stands_for(int i) { return i < F_ARIAL ? fallback[i] : WIDE[(i - F_ARIAL) / 4].other[(i - F_ARIAL) & 3]; }
+
 static struct font *get(int i) {
+    static const char *const STYLE[] = { "-Regular", "-Bold", "-Italic", "-BoldItalic" };
     struct font *f = &fonts[i];
-    if (f->tried) return f->ok ? f : i == fallback[i] ? NULL : get(fallback[i]);
+    if (f->tried) return f->ok ? f : i == stands_for(i) ? NULL : get(stands_for(i));
     f->tried = true;
-    const char *dir = getenv("AURA_SHARE");
+    bool extra = i == F_OTHER || (i >= F_ARIAL && (i < F_TIMES || i >= F_COURIER));
+    const char *dir = getenv(extra ? "AURA_EXTRA" : "AURA_SHARE");
     char p[PATH_MAX];
-    snprintf(p, sizeof(p), "%s/fonts/%s.ttf", dir ? dir : "/system/share", files[i]);
+    if (!dir) dir = extra ? "/packs/extra" : "/system/share";
+    if (i < F_ARIAL) snprintf(p, sizeof(p), "%s/fonts/%s.ttf", dir, files[i]);
+    else
+        snprintf(p, sizeof(p), "%s/fonts/%s%s.ttf", dir, WIDE[(i - F_ARIAL) / 4].file,
+            i == F_VERDANA ? "" : STYLE[(i - F_ARIAL) & 3]);
     int fd = open(p, O_RDONLY | O_CLOEXEC);
     struct stat st;
     if (fd < 0 || fstat(fd, &st)) {
@@ -55,7 +74,7 @@ static struct font *get(int i) {
     memset(f->map, 0xFF, CMAP * 2);
     f->adv = malloc(f->nglyph * 2);
     memset(f->adv, 0x80, f->nglyph * 2);
-    f->kerned = i != F_MONO && i != F_MONOBOLD;
+    f->kerned = i != F_MONO && i != F_MONOBOLD && i < F_ARIAL;
     if (f->kerned) f->kern = calloc(KERN, sizeof(*f->kern));
     f->size = st.st_size;
     f->ok = true;
@@ -209,8 +228,13 @@ static struct font *pick(int i, u32 cp, int *g) {  // the font that has the char
         return &pics;
     }
     u32 p = plain_of(cp);
+    if (p == ' ' || p == '-' || (p && cp >= 0x3000)) return pick(i, p, g);
+    int pic = pic_of(cp);
+    if (pic && pic <= (int)LEN(PICS)) return *g = pic, &pics;
+    struct font *o = get(F_OTHER);
+    if (o && o != f && (*g = glyph_of(o, cp))) return o;
     if (p) return pick(i, p, g);
-    if ((*g = pic_of(cp))) return &pics;
+    if ((*g = pic)) return &pics;
     *g = glyph_of(f, 0xFFFD);
     return f;
 }
@@ -234,6 +258,11 @@ static float kerning(struct font *f, int a, int b) {
         f->kern[h].k = stbtt_GetGlyphKernAdvance(&f->f, a, b);
     }
     return f->kern[h].k * f->em;
+}
+
+bool font_there(int i) {
+    get(i);
+    return fonts[i].ok;
 }
 
 float font_asc(int i, float size) {
@@ -307,7 +336,7 @@ static struct glyph *glyph_px(struct font *f, int fi, float px, int g, int phase
     struct glyph *e = &cache[h];
     e->key = key;
     cused++;
-    float s = f->em * px;
+    float s = f->em * (u32)(px * 4 + 0.5f) / 4.0f;  // the size that the key stands for
     int x0, y0, x1, y1;
     stbtt_GetGlyphBitmapBoxSubpixel(&f->f, g, s, s, phase / 4.0f, 0, &x0, &y0, &x1, &y1);
     int w = x1 - x0, hh = y1 - y0;
@@ -342,11 +371,20 @@ float text_n(struct canvas *c, int font, float size, float x, float y, const cha
     const u8 *lt = lut[luma(col) > 0.5f];
     int prev = 0;
     struct font *pf = NULL;
-    bool out = by + base->desc * px + 2 < c->clip.y0 || by - base->asc * px - 2 > c->clip.y1 ||
+    float more = px * 0.4f + 4;  // letters may be taller than their line
+    bool out = by + base->desc * px + more < c->clip.y0 || by - base->asc * px - more > c->clip.y1 ||
         !(fabsf(by) < 1e7f && px < 4096);
 #ifdef VX_HOST
-    if (ui_list && !out && start < c->clip.x1) fprintf(ui_list, "%.0f\t%.0f\t0\t0\twritten\t%.*s\n", x, y, n, s);
+    if (ui_list && !out && start < c->clip.x1 && !rec_painting)
+        fprintf(ui_list, "%.0f\t%.0f\t0\t0\twritten\t%.*s\n", x, y, n, s);
 #endif
+    if (c->rec && !c->sink) {  // painted later, now only the width
+        n = strnlen(s, n);
+        if (!out && n && start < c->clip.x1 + px)
+            rec_add(c, (struct op){ .kind = OP_TEXT, .n = n, .ns = font, .v = { size, x, y }, .a = col },
+                by - base->asc * px - more, by + base->desc * px + more, s, n, NULL, 0, 0);
+        out = true;
+    }
     for (int i = 0; i < n && s[i];) {
         u32 cp;
         int l = utf8_get(s + i, &cp), g;

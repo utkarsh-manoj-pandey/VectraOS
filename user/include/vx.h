@@ -11,7 +11,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#define VECTRA_VERSION "1.0"
+#define VECTRA_VERSION "1.1"
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
@@ -41,7 +41,7 @@ struct vx_input {
     i32 value;
 };
 
-enum { VX_KEY = 1, VX_REL = 2, VX_ABS = 3, VX_LED = 17 };
+enum { VX_KEY = 1, VX_REL = 2, VX_ABS = 3, VX_TOUCH = 4, VX_TOUCH_END = 5, VX_LED = 17 };
 
 // cameras, microphones: how many are switched on right now
 struct vx_hotplug {
@@ -110,6 +110,31 @@ struct vx_fbinfo {
 };
 
 enum { VXFB_INFO = 0x5601, VXFB_SETMODE, VXFB_MODES, VXFB_FLUSH };
+
+// ---- /dev/acpi (root): what the firmware's own code needs ---------------------------------------
+enum { VXACPI_TABLE = 0x5901, VXACPI_ACCESS, VXACPI_PAD };
+struct vx_acpi_table {
+    u32 index, size;
+    u64 data;
+};
+
+struct vx_acpi_access {
+    u32 space, bytes, what, expect;
+    u64 addr, value;
+};
+
+struct vx_i2c_hid {
+    char name[40];
+    u64 regs;
+    i32 irq, irq_flags;
+    u32 clock;
+    u16 high, low, hold;
+    u16 address, descriptor;
+    u16 pin;
+    u64 pins;
+    i32 news, news_flags;
+    u32 pad;
+};
 
 struct vx_procinfo {
     i32 pid, ppid, threads, state;

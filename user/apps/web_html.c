@@ -216,8 +216,9 @@ char *to_utf8(const char *s, size_t n, const char *cs, const char *type, size_t 
             if (i + j < n && ((u8)s[i + j] & 0xC0) != 0x80) valid = 0;
         i += l ? l : 1;
     }
-    bool cyr = !strcasecmp(m, "windows-1251") || !strcasecmp(m, "cp1251"), koi = !strncasecmp(m, "koi8", 4),
-         utf = !*m || !strcasecmp(m, "utf-8") || !strcasecmp(m, "utf8");
+    bool utf = !*m || !strcasecmp(m, "utf-8") || !strcasecmp(m, "utf8");
+    int cp = cp_of(m);
+    if (!cp) cp = 1252;
     if (valid || (utf && *m)) {
         char *o = malloc(n + 1);
         memcpy(o, s, n);
@@ -225,25 +226,11 @@ char *to_utf8(const char *s, size_t n, const char *cs, const char *type, size_t 
         *out = n;
         return o;
     }
-    static const char K8[] = "юабцдефгхийклмнопярстужвьызшэщчъЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЫЗШЭЩЧЪ";
     char *o = malloc(n * 3 + 1);
     size_t k = 0;
     for (size_t i = 0; i < n; i++) {
         u8 c = s[i];
-        u32 u = c;
-        if (c >= 0x80) {
-            if (cyr)
-                u = c >= 0xC0                             ? 0x410 + c - 0xC0
-                    : c == 0xA8                           ? 0x401
-                    : c == 0xB8                           ? 0x451
-                    : c == 0xB9                           ? 0x2116
-                    : c == 0xAB || c == 0xBB || c == 0xA0 ? c
-                                                          : win1252(c);
-            else if (koi) {
-                if (c >= 0xC0) utf8_get(K8 + (c - 0xC0) * 2, &u);
-                else u = c == 0xA3 ? 0x451 : c == 0xB3 ? 0x401 : 0x25A0;
-            } else u = win1252(c);
-        }
+        u32 u = c >= 0x80 ? cp_char(cp, c) : c;
         if (u) k += utf8_put(o + k, u);
     }
     o[k] = 0;
@@ -813,6 +800,34 @@ void putf(struct str *o, const char *f, ...) {
     put(o, b, MIN(n, (int)sizeof(b) - 1));
 }
 
+// "[name]: address" lines, used by [text][name]
+struct mdref {
+    const char *name, *url;
+    int nn, nu;
+};
+static _Thread_local struct mdref *md_ref;
+static _Thread_local int md_nref;
+
+static bool md_def(const char *s, int a, int e, struct mdref *r) {  // s[a..e) is such a line
+    if (s[a] != '[' || (a + 1 < e && s[a + 1] == '^')) return false;
+    int j = a + 1;
+    while (j < e && s[j] != ']') j++;
+    if (j + 1 >= e || s[j + 1] != ':' || j == a + 1) return false;
+    *r = (struct mdref){ .name = s + a + 1, .nn = j - a - 1 };
+    for (j += 2; j < e && s[j] == ' ';) j++;
+    if (j < e && s[j] == '<') j++;
+    r->url = s + j;
+    while (j < e && !strchr(" >\r\t", s[j])) j++;
+    r->nu = s + j - r->url;
+    return r->nu > 0;
+}
+
+static const struct mdref *md_find(const char *s, int n) {
+    for (int i = 0; i < md_nref; i++)
+        if (md_ref[i].nn == n && !strncasecmp(md_ref[i].name, s, n)) return &md_ref[i];
+    return NULL;
+}
+
 static void inline_md(struct str *o, const char *s, int n, int depth) {
     for (int i = 0; i < n;) {
         char c = s[i];
@@ -904,6 +919,31 @@ static void inline_md(struct str *o, const char *s, int n, int depth) {
                         put(o, "</a>", 4);
                     }
                     i = z;
+                    continue;
+                }
+            }
+            if (!d && md_nref) {  // [text][name], [name][] or [name]; "[name]: address" stands somewhere else
+                int e = j, f = b, l = j - 1 - b;
+                if (j < n && s[j] == '[') {
+                    while (e < n && s[e] != ']') e++;
+                    if (e < n) {
+                        if (e > j + 1) f = j + 1, l = e - j - 1;
+                        e++;
+                    } else e = j;
+                }
+                const struct mdref *r = md_find(s + f, l);
+                if (r) {
+                    put(o, img ? "<img src=\"" : "<a href=\"", -1);
+                    esc(o, r->url, r->nu);
+                    put(o, img ? "\" alt=\"" : "\">", -1);
+                    if (img) {
+                        esc(o, s + b, j - 1 - b);
+                        put(o, "\">", 2);
+                    } else {
+                        inline_md(o, s + b, j - 1 - b, depth + 1);
+                        put(o, "</a>", 4);
+                    }
+                    i = e;
                     continue;
                 }
             }
@@ -1003,7 +1043,11 @@ static void row_md(struct str *o, const char *s, int n, const char *tag, const c
         put(o, tag, -1);
         char at = col < 32 ? al[col++] : 0;
         put(o, at == 'r' ? " style=\"text-align:right\">" : at == 'c' ? " style=\"text-align:center\">" : ">", -1);
-        inline_md(o, s + a, b - a, 0);
+        struct str t = { 0 };
+        for (int q = a; q < b; q++)
+            if (!(s[q] == '\\' && q + 1 < b && s[q + 1] == '|')) put(&t, s + q, 1);
+        if (t.n) inline_md(o, t.b, t.n, 0);
+        free(t.b);
         put(o, "</", 2);
         put(o, tag, -1);
         put(o, ">", 1);
@@ -1021,6 +1065,11 @@ static void blocks(struct str *o, const char *s, int n, int depth) {
             continue;
         }
         bool num;
+        struct mdref def;
+        if (sp < 4 && md_nref && md_def(s, a, e, &def)) {
+            i = e + 1;
+            continue;
+        }
         if (e - a >= 3 && (!memcmp(s + a, "```", 3) || !memcmp(s + a, "~~~", 3))) {
             char f[4] = { s[a], s[a], s[a], 0 };
             put(o, "<pre><code>", 11);
@@ -1091,7 +1140,9 @@ static void blocks(struct str *o, const char *s, int n, int depth) {
         int bl = bullet(s, a, e, &num);
         if (bl && depth < 12) {
             bool ord = num;
-            put(o, ord ? "<ol>\n" : "<ul>\n", 5);
+            int from = ord ? atoi(s + a) : 1;
+            if (from != 1) putf(o, "<ol start=\"%d\">\n", from);
+            else put(o, ord ? "<ol>\n" : "<ul>\n", 5);
             while (i < n) {
                 int z = line_end(s, i, n), k = spaces(s, i, z);
                 bool q;
@@ -1247,7 +1298,20 @@ static void blocks(struct str *o, const char *s, int n, int depth) {
 
 char *markdown_html(const char *s, size_t n) {
     struct str o = { 0 };
+    bool fence = false;
+    for (int i = 0, e; i < (int)n; i = e + 1) {
+        e = line_end(s, i, n);
+        int a = i + spaces(s, i, e);
+        struct mdref r;
+        if (e - a >= 3 && (!memcmp(s + a, "```", 3) || !memcmp(s + a, "~~~", 3))) fence = !fence;
+        if (a >= e || fence || a - i > 3 || !md_def(s, a, e, &r)) continue;
+        md_ref = realloc(md_ref, (md_nref + 1) * sizeof(*md_ref));
+        md_ref[md_nref++] = r;
+    }
     put(&o, "", 0);
     blocks(&o, s, n, 0);
+    free(md_ref);
+    md_ref = NULL;
+    md_nref = 0;
     return o.b;
 }

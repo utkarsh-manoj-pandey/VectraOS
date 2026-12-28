@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "edit.h"
+#include "web.h"
 #include <regex.h>
 
 // ---- buffer -------------------------------------------------------------------------------------
@@ -286,6 +287,120 @@ char *ed_text(struct edit *e, size_t *n) {
     return o;
 }
 
+// ---- the letters of a file ----------------------------------------------------------------------
+// A file keeps the kind it had: UTF-8 with or without a mark, UTF-16 as from Windows, or one byte for each letter
+// (Windows 1252), as older programs wrote it.
+static u32 old_letter(u8 b) {
+    u32 c = b < 0x80 ? b : cp_char(1252, b);
+    return c ? c : b;
+}
+
+static char *decoded(char *t, size_t *n, int *kind) {  // takes "t"; NULL: this is no text
+    const u8 *s = (const u8 *)t;
+    size_t k = 0, len = *n;
+    char *o;
+    *kind = ENC_UTF8;
+    if (len >= 3 && !memcmp(s, "\xEF\xBB\xBF", 3)) {
+        *kind = ENC_MARK;
+        *n = len - 3;
+        memmove(t, t + 3, *n);
+        t[*n] = 0;
+        return t;
+    }
+    if (len >= 2 && ((s[0] == 0xFF && s[1] == 0xFE) || (s[0] == 0xFE && s[1] == 0xFF))) {
+        bool big = s[0] == 0xFE;
+        o = malloc(len / 2 * 3 + 4);
+        for (size_t i = 2; i + 1 < len; i += 2) {
+            u32 c = s[i + !big] << 8 | s[i + big];
+            if (c >> 10 == 0x36 && i + 3 < len) {
+                u32 d = s[i + 2 + !big] << 8 | s[i + 2 + big];
+                if (d >> 10 == 0x37) c = 0x10000 + ((c & 0x3FF) << 10 | (d & 0x3FF)), i += 2;
+            }
+            if (!c) {
+                free(o);
+                free(t);
+                return NULL;
+            }
+            k += utf8_put(o + k, c);
+        }
+        *kind = big ? ENC_16BE : ENC_16LE;
+    } else {
+        if (memchr(t, 0, MIN(len, (size_t)65536))) {
+            free(t);
+            return NULL;
+        }
+        bool good = false, bad = false;
+        for (size_t i = 0; i < len && !good;) {
+            u32 c;
+            int m = s[i] < 0x80 ? 1 : utf8_get(t + i, &c);
+            if (s[i] >= 0x80) *(m > 1 ? &good : &bad) = true;
+            i += m;
+        }
+        if (good || !bad) return t;
+        o = malloc(len * 3 + 1);
+        for (size_t i = 0; i < len; i++) k += utf8_put(o + k, old_letter(s[i]));
+        *kind = ENC_1252;
+    }
+    o[k] = 0;
+    free(t);
+    *n = k;
+    return o;
+}
+
+static char *encoded(char *t, size_t *n, int *kind) {  // takes "t"
+    size_t k = 0, len = *n;
+    if (*kind == ENC_UTF8) return t;
+    char *o = malloc(len * 2 + 4);
+    if (*kind == ENC_MARK) {
+        memcpy(o, "\xEF\xBB\xBF", k = 3);
+        mv(o + k, t, len);
+        k += len;
+    } else if (*kind == ENC_1252) {
+        for (size_t i = 0; i < len;) {
+            u32 c;
+            int m = utf8_get(t + i, &c), b = c;
+            i += MAX(m, 1);
+            if (c >= 0x80)
+                for (b = 0x80; b < 0x100 && old_letter(b) != c;) b++;
+            if (b == 0x100) {  // there is no such letter in it: the file becomes UTF-8
+                free(o);
+                *kind = ENC_UTF8;
+                return t;
+            }
+            o[k++] = b;
+        }
+    } else {
+        bool big = *kind == ENC_16BE;
+        o[!big] = (char)0xFE, o[big] = (char)0xFF;
+        k = 2;
+        for (size_t i = 0; i < len;) {
+            u32 c, w[2];
+            int m = utf8_get(t + i, &c), nw = 1;
+            i += MAX(m, 1);
+            w[0] = c;
+            if (c >= 0x10000) w[0] = 0xD800 | (c - 0x10000) >> 10, w[1] = 0xDC00 | (c & 0x3FF), nw = 2;
+            for (int j = 0; j < nw; j++, k += 2) o[k + !big] = w[j] >> 8, o[k + big] = w[j];
+        }
+    }
+    free(t);
+    *n = k;
+    return o;
+}
+
+static const char *const ENC_NAME[] = { "UTF-8", "UTF-8 with a mark", "UTF-16", "UTF-16 big endian", "Windows 1252" };
+
+const char *ed_enc(const struct edit *e) { return ENC_NAME[e->enc]; }
+
+void ed_enc_menu(struct ui *u, struct edit *e, const char *id) {
+    char t[200];
+    for (int i = 0, k = 0; i < LEN(ENC_NAME); i++)
+        k += snprintf(t + k, sizeof(t) - k, "%s%s%s", i ? "|" : "", i == e->enc ? "*" : "", ENC_NAME[i]);
+    int m = menu(u, id, t);
+    if (m < 0 || m == e->enc) return;
+    e->enc = m;
+    e->saved = -1;  // the file is different now
+}
+
 int ed_load(struct edit *e, const char *path) {
     struct stat st;
     if (stat(path, &st)) return -1;
@@ -300,12 +415,14 @@ int ed_load(struct edit *e, const char *path) {
     size_t n;
     char *t = read_file(path, &n);
     if (!t) return -1;
-    if (memchr(t, 0, MIN(n, (size_t)65536))) {
-        free(t);
+    int enc;
+    t = decoded(t, &n, &enc);
+    if (!t) {
         errno = EILSEQ;
         return -1;
     }
     ed_set(e, t, n);
+    e->enc = enc;
     free(t);
     int tabs = 0, sp = 0, unit = 0;
     for (int i = 0; i < MIN(e->nl, 2000); i++) {
@@ -330,7 +447,7 @@ int ed_save(struct edit *e, const char *path) {
     struct stat s;
     bool had = !stat(real, &s);
     size_t n;
-    char *t = ed_text(e, &n);
+    char *t = encoded(ed_text(e, &n), &n, &e->enc);
     int r = write_file(real, t, n);
     free(t);
     if (r) return -1;
@@ -1088,27 +1205,38 @@ static void suggest(struct edit *e) {
     struct eline *q = &e->ln[p.l];
     int a = p.c;
     while (a > 0 && cls(q->s[a - 1]) == 1) a--;
-    int n = p.c - a;
+    int n = p.c - a, of = a - 1;
     e->ac.on = false;
-    if (n < 2 || n > 40 || e->nc > 1 || isdigit((u8)q->s[a]) || (p.c < q->n && cls(q->s[p.c]) == 1)) return;
+    bool dot = e->words && a > 1 && q->s[a - 1] == '.', nocase = e->lang->flags & LF_NOCASE, caps = nocase;
+    if (n < (dot ? 0 : 2) || n > 40 || e->nc > 1 || (n && isdigit((u8)q->s[a])) || (p.c < q->n && cls(q->s[p.c]) == 1))
+        return;
+    while (dot && of > 0 && cls(q->s[of - 1]) == 1) of--;
     const char *w = q->s + a;
     e->ac.n = 0;
     e->ac.plen = n;
     static u8 kd[8192];
     if (e->hl_ok > p.l && q->n < (int)sizeof(kd)) {
         hl_line(e->lang, q->s, q->n, q->st, kd);
-        if (kd[a] == HK_COMMENT || kd[a] == HK_STRING) return;
+        if (n && (kd[a] == HK_COMMENT || kd[a] == HK_STRING)) return;
     }
-#define TRY(s, k)                                                                              \
-    if ((k) > n && (k) < 63 && !strncasecmp(s, w, n) && e->ac.n < 8) {                         \
-        bool dup = false;                                                                      \
-        for (int j = 0; j < e->ac.n; j++) dup |= !strncmp(e->ac.w[j], s, k) && !e->ac.w[j][k]; \
-        if (!dup) {                                                                            \
-            mv(e->ac.w[e->ac.n], s, k);                                                        \
-            e->ac.w[e->ac.n++][k] = 0;                                                         \
-        }                                                                                      \
+    for (int i = 0; i < n; i++) caps &= !islower((u8)w[i]);
+#define TRY(s, k)                                                                         \
+    if ((k) > n && (k) < 63 && !strncasecmp(s, w, n) && e->ac.n < 8) {                    \
+        bool dup = false;                                                                 \
+        for (int j = 0; j < e->ac.n; j++)                                                 \
+            dup |= !(nocase ? strncasecmp : strncmp)(e->ac.w[j], s, k) && !e->ac.w[j][k]; \
+        if (!dup) {                                                                       \
+            mv(e->ac.w[e->ac.n], s, k);                                                   \
+            e->ac.w[e->ac.n++][k] = 0;                                                    \
+        }                                                                                 \
     }
-    for (int d = 0; d < 4000 && e->ac.n < 8; d++)
+    if (e->words)
+        for (const char *s = e->words(e, dot ? q->s + of : NULL, dot ? a - 1 - of : 0); s && *s;) {
+            int k = strcspn(s, " ");
+            TRY(s, k) s += k;
+            while (*s == ' ') s++;
+        }
+    for (int d = 0; d < 4000 && e->ac.n < 8 && !dot; d++)
         for (int s = 0; s < (d ? 2 : 1); s++) {
             int l = s ? p.l + d : p.l - d;
             if (l < 0 || l >= e->nl) continue;
@@ -1125,10 +1253,11 @@ static void suggest(struct edit *e) {
             }
         }
     const char *L[3] = { e->lang->kw, e->lang->ty, e->lang->co };
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 3 && !dot; i++)
         for (const char *s = L[i]; s && *s;) {
-            int k = strcspn(s, " ");
+            int k = strcspn(s, " "), had = e->ac.n;
             TRY(s, k) s += k;
+            for (char *c = e->ac.w[had]; caps && had < e->ac.n && *c; c++) *c = toupper((u8)*c);
             while (*s == ' ') s++;
         }
     e->ac.on = e->ac.n > 0;
@@ -1356,7 +1485,7 @@ static bool keys(struct ui *u, struct edit *e, int page, int total) {  // true w
     if (!ct && !al && u->ch >= 32 && u->ch != 127) {
         if (e->ro) return false;
         type_char(e, u->ch);
-        if (e->complete && e->code && (cls(MIN(u->ch, 200u)) == 1)) suggest(e);
+        if (e->complete && e->code && (cls(MIN(u->ch, 200u)) == 1 || (u->ch == '.' && e->words))) suggest(e);
         else e->ac.on = false;
         return true;
     }
@@ -1564,6 +1693,98 @@ static bool keys(struct ui *u, struct edit *e, int page, int total) {  // true w
     return false;
 }
 
+// ---- the small map beside the text ---------------------------------------------------------------
+#define MAP_H 3.0f  // one line of the file
+
+struct mapq {
+    const struct edit *e;
+    float x, y, w;
+    int first, n;
+};
+
+static void map_paint(struct canvas *c, const void *arg) {
+    const struct mapq *q = arg;
+    u8 k[400];
+    for (int i = 0; i < q->n; i++) {
+        const struct eline *L = &q->e->ln[q->first + i];
+        float y = q->y + i * MAP_H;
+        struct box b = to_px(c, R(q->x, y, q->w, MAP_H));
+        if (b.y1 <= c->clip.y0 || b.y0 >= c->clip.y1) continue;
+        int n = MIN(L->n, (int)sizeof(k)), col = 0;
+        hl_line(q->e->lang, L->s, n, L->st, k);
+        for (int a = 0; a < n && col < q->w;) {
+            if (L->s[a] == '\t' || L->s[a] == ' ') {
+                col = L->s[a] == ' ' ? col + 1 : (col / q->e->tab + 1) * q->e->tab;
+                a++;
+                continue;
+            }
+            int z = a, from = col;
+            while (z < n && L->s[z] != ' ' && L->s[z] != '\t' && k[z] == k[a] && col < q->w)
+                col += (L->s[z++] & 0xC0) != 0x80;
+            fill(c, R(q->x + from, y, col - from, 2), alpha(hk_color(q->e->sch, k[a]), 0.62f));
+            a = z;
+        }
+    }
+}
+
+// first line of the map, and where the visible part of the text lies in it
+static int map_at(struct edit *e, struct rect r, float lh, int total, float text_h, float *y, float *h) {
+    int cap = r.h / MAP_H, first = 0;
+    float max = MAX(text_h - r.h, 1), f = clampf(e->sc.y / max, 0, 1), rows = MIN(r.h / lh, total);
+    float k = (float)e->nl / MAX(total, 1);  // wrapped lines need several rows, but one line of the map
+    if (e->nl > cap) first = f * (e->nl - cap) + 0.5f;
+    *h = MAX(rows * k * MAP_H, 10);
+    *y = r.y + (e->sc.y / lh * k - first) * MAP_H;
+    return first;
+}
+
+static void map_use(struct ui *u, u64 id, struct rect r, struct edit *e, float lh, int total, float text_h) {
+    static float grab;
+    int h = ui_hit(u, id + 900, r);
+    float y, ph, max = MAX(text_h - r.h, 0);
+    map_at(e, r, lh, total, text_h, &y, &ph);
+    if (h & H_PRESS) grab = u->my >= y && u->my < y + ph ? u->my - y : ph / 2;
+    if (h & H_DOWN) {
+        float way = MIN(r.h, e->nl * MAP_H) - ph;
+        bool all = e->nl * MAP_H <= r.h;
+        float to = all ? (u->my - grab - r.y) / MAP_H * total / e->nl * lh
+            : way > 0  ? (u->my - grab - r.y) / way * max
+                       : 0;
+        e->sc.to = clampf(to, 0, max);
+        if (!(h & H_PRESS)) e->sc.y = e->sc.to;
+        ui_wake(u, 0.02);
+    }
+}
+
+static void map_draw(struct ui *u, struct rect r, struct edit *e, float lh, int total, float text_h, color fg) {
+    float y, ph;
+    int first = map_at(e, r, lh, total, text_h, &y, &ph), n = MIN((int)(r.h / MAP_H) + 1, e->nl - first);
+    static u8 k[65536];
+    while (e->hl_ok < first + n) {
+        struct eline *q = &e->ln[e->hl_ok - 1];
+        e->ln[e->hl_ok].st = q->n > (int)sizeof(k) ? 0 : hl_line(e->lang, q->s, q->n, q->st, k);
+        e->hl_ok++;
+    }
+    fill(u->c, R(r.x, r.y, 1 / u->c->s, r.h), alpha(fg, 0.08f));
+    struct mapq q = { e, r.x + 6, r.y, r.w - 8, first, n };
+    struct box old = clip_to(u->c, r);
+    draw_call(u->c, r, map_paint, &q, sizeof(q),
+        (u64)e->rev * 0x9E3779B97F4A7C15ull ^ (u64)(uintptr_t)e->sch ^ (u64)(uintptr_t)e->lang * 31 ^
+            (u64)T.text << 20 ^ (u64)e->tab << 7);
+    bool on = inside(r, u->mx, u->my);
+    fill(u->c, R(r.x + 1, y, r.w - 1, ph), alpha(fg, on ? 0.13f : 0.08f));
+    for (int i = 0; i < e->nc; i++) {
+        int l = e->c[i].p.l - first;
+        if (l >= 0 && l < n) fill(u->c, R(r.x + 1, r.y + l * MAP_H, 3, 2), T.accent);
+    }
+    for (int i = 0; i < e->ndg; i++) {
+        int l = e->dg[i].l - first;
+        if (l >= 0 && l < n)
+            fill(u->c, R(r.x + 1, r.y + l * MAP_H - 0.5f, r.w - 1, 3), alpha(e->dg[i].warn ? T.warn : T.bad, 0.75f));
+    }
+    u->c->clip = old;
+}
+
 bool ed_view(struct ui *u, struct rect r, struct edit *e) {
     u64 id = ptr_id(u, e);
     int rev = e->rev;
@@ -1575,7 +1796,8 @@ bool ed_view(struct ui *u, struct rect r, struct edit *e) {
     int dig = 2;
     for (int n = e->nl; n > 99; n /= 10) dig++;
     float gut = e->nums ? dig * cw + 30 : 14;
-    float ww = r.w - gut - 22;
+    float map = r.w > 560 ? e->map : 0;
+    float ww = r.w - gut - 22 - map;
     if (e->wrap && fabsf(ww - e->wrap_w) > 0.5f) {
         e->wrap_w = MAX(ww, 60);
         for (int i = 0; i < e->nl; i++) e->ln[i].rows = 0;
@@ -1583,7 +1805,8 @@ bool ed_view(struct ui *u, struct rect r, struct edit *e) {
     int total = first_row(e, e->nl);
     bool foc = text_focus(u, id);
     float text_h = total * lh + (e->ro && e->plain ? 0 : e->code ? r.h * 0.4f : 40);
-    struct rect area = R(r.x + gut, r.y, r.w - gut - 12, r.h);
+    struct rect area = R(r.x + gut, r.y, r.w - gut - 12 - map, r.h);
+    if (map) map_use(u, id, R(r.x + r.w - 12 - map, r.y, map, r.h), e, lh, total, text_h);
     if (foc && u->key && !u->key_used && !u->pop.id && u->state & 1) {
         if (keys(u, e, MAX((int)(r.h / lh) - 1, 1), total)) {
             u->key_used = true;
@@ -1615,7 +1838,7 @@ bool ed_view(struct ui *u, struct rect r, struct edit *e) {
     }
     struct rect c = scroll_begin(u, r, &e->sc);
     float top = c.y, x0 = area.x + 4 - e->sx;
-    int h = ui_hit(u, id, R(r.x, r.y, r.w - 12, r.h)), mr = CLAMP((int)floorf((u->my - top) / lh), 0, total - 1);
+    int h = ui_hit(u, id, R(r.x, r.y, r.w - 12 - map, r.h)), mr = CLAMP((int)floorf((u->my - top) / lh), 0, total - 1);
     bool in_gut = u->mx < area.x;
     if (h & H_HOVER) u->cursor = in_gut ? CUR_ARROW : CUR_TEXT;
     struct pos mp = { 0, 0 };
@@ -1712,7 +1935,7 @@ bool ed_view(struct ui *u, struct rect r, struct edit *e) {
                 where(e, e->c[i].p, &rw, &x);
                 if (rw >= row0 && rw < row1 && foc) fill(u->c, R(r.x, top + rw * lh, r.w, lh), alpha(fg, 0.045f));
             }
-    struct box all = clip_to(u->c, R(area.x, r.y, r.w - gut, r.h));
+    struct box all = clip_to(u->c, R(area.x, r.y, r.w - gut - (map ? map + 12 : 0), r.h));
     for (int row = row0, l = l0, a = a0; row < row1 && l < e->nl; row++) {
         struct eline *q = &e->ln[l];
         int b = row_end(e, l, a);
@@ -1825,6 +2048,7 @@ bool ed_view(struct ui *u, struct rect r, struct edit *e) {
             } else a = b;
         }
     }
+    if (map) map_draw(u, R(r.x + r.w - 12 - map, r.y, map, r.h), e, lh, total, text_h, fg);
     scroll_end(u, r, &e->sc, text_h);
     if (offered(e) && foc) {
         float w = 0;

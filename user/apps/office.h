@@ -9,6 +9,7 @@
 struct office {
     // "writer", "Writer", "document", "docx", all it opens, all it saves
     const char *app, *title, *what, *ext, *reads, *writes;
+    const char *kinds;  // for the dialog that saves: "docx Word document|…"
     // templates; ratio: height / width of the pictures
     int ntmpl;
     const char *(*tmpl)(int i);
@@ -40,6 +41,8 @@ struct office {
 };
 
 extern struct office *O;
+// what the three apps say about themselves, for the common start page (officehome.c)
+const struct office *office_writer(void), *office_sheets(void), *office_slides(void);
 enum { PICK_OPEN, PICK_SAVE, PICK_EXPORT, PICK_OTHER };  // from PICK_OTHER on: the app's own, see picked()
 enum { OF_NONE, OF_MENU, OF_SAVE, OF_UNDO, OF_REDO, OF_PDF };
 
@@ -57,8 +60,6 @@ void of_warn(struct ui *u, struct rect *r);  // "This file contains …" above t
 void of_keep(struct ui *u);                  // the copy, now and then
 bool of_blocked(void);                       // one of the questions below is open
 void of_end(struct ui *u);                   // the questions, messages, dropped files; last in the frame function
-// 0 open, 1 yes, 2 cancel, 3 the other way
-int ask3(struct ui *u, const char *title, const char *text, const char *yes, const char *other);
 // the bar below the toolbar; false: closed
 bool find_fields(
     struct ui *u, struct rect *r, char *find, int fsize, char *repl, int rsize, bool *cased, int matches, int *what);

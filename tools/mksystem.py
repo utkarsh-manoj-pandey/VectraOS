@@ -12,6 +12,7 @@ B = pathlib.Path(os.environ.get("B", ROOT / "build")).resolve()  # make B=DIR
 SELF = [
     "init",
     "vsysd",
+    "vacpi",
     "login-shell",
     "vecfs",
     "vapps",

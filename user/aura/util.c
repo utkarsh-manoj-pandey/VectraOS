@@ -121,6 +121,15 @@ char *read_file(const char *path, size_t *len) {
     return b;
 }
 
+static int settling;
+
+static void *settle(void *f) {
+    fsync((int)(intptr_t)f);
+    close((int)(intptr_t)f);
+    __atomic_fetch_sub(&settling, 1, __ATOMIC_RELAXED);
+    return NULL;
+}
+
 int write_file(const char *path, const void *d, size_t n) {
     char t[PATH_MAX + 16];
     snprintf(t, sizeof(t), "%s.%d~", path, getpid());
@@ -145,6 +154,27 @@ int write_file(const char *path, const void *d, size_t n) {
             return -1;
         }
         o += r;
+    }
+    if (!direct && strstr(path, "/.config/aura/")) {
+        // What the apps remember: the window does not wait until a slow disk has it. The kernel writes the contents
+        // before the new name (v_rename in vecfs.c), so there is always the old or the new file, even without power.
+        pthread_t th;
+        pthread_attr_t at;
+        if (rename(t, path)) {
+            close(f);
+            unlink(t);
+            return -1;
+        }
+        pthread_attr_init(&at);
+        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&at, 32 << 10);
+        bool full = __atomic_fetch_add(&settling, 1, __ATOMIC_RELAXED) > 1;
+        if (full || pthread_create(&th, &at, settle, (void *)(intptr_t)f)) {
+            __atomic_fetch_sub(&settling, 1, __ATOMIC_RELAXED);
+            close(f);
+        }
+        pthread_attr_destroy(&at);
+        return 0;
     }
     if (fsync(f) && errno != EINVAL) {
         close(f);

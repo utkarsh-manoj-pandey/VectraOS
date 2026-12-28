@@ -20,6 +20,15 @@ const struct shape SHAPES[NSHAPE] = { { "Rectangle", "rect", { 0 } },
     { "Note", "foldedCorner", { 0.16667f } }, { "Flag", "wave", { 0.125f, 0 } },
     { "Tab", "round2SameRect", { 0.16667f, 0 } }, { "Drawing", "", { 0 } } };
 
+int shape_adjs(int sh) {
+    static const char N[] = "01010011011111100101"
+                            "22222113211122311220";
+    _Static_assert(sizeof(N) == NSHAPE + 1, "one digit for every shape");
+    return sh < NSHAPE ? N[sh] - '0' : 0;
+}
+
+bool shape_angle(int sh, int i) { return sh == SH_PIE || sh == SH_ARC || (sh == SH_BLOCKARC && i < 2); }
+
 struct gpath *path_new(void) {
     struct gpath *g = calloc(1, sizeof(*g));
     g->ref = 1;
@@ -344,6 +353,26 @@ void shape_path(int sh, struct rect r, const float *a, const struct gpath *g) {
     default: P(1, 0, 0, 1, 0, 1, 1, 0, 1);
     }
 #undef P
+}
+
+struct outline {
+    struct gpath *g;
+    float w, h;
+};
+
+static void outline_add(void *arg, char op, const float *xy) {
+    struct outline *k = arg;
+    float p[6];
+    for (int i = 0; i < (op == 'C' ? 6 : op == 'Z' ? 0 : 2); i++) p[i] = xy[i] / (i & 1 ? k->h : k->w);
+    path_add(k->g, op, p);
+}
+
+struct gpath *shape_outline(const struct obj *o) {
+    struct outline k = { path_new(), MAX(o->w, 0.01f), MAX(o->h, 0.01f) };
+    p_record(outline_add, &k);
+    shape_path(o->shape, R(0, 0, k.w, k.h), o->adj, o->path);
+    p_record(NULL, NULL);
+    return k.g;
 }
 
 struct rect shape_inner(const struct obj *o) {  // where text has room
